@@ -9,6 +9,7 @@ from loss.ssim_loss import compute_ssim
 from loss.change_target import change_target, coarse_target  # noisykeypoints
 from model.scale_sigma import multi_scale_args, multi_scale_normalize  # noisykeypoints
 from loss.fg_penalty import fg_penalty  # noisykeypoints
+from loss.track_loss import track_agreement  # noisykeypoints
 
 from model.vggforLoss import mse_loss_mask, VGG_feat
 
@@ -115,6 +116,17 @@ class computeLoss:
             self.last_target = targets[self.last_head][:, :1].detach()
         else:
             loss = self._recon_loss(to_pred, output[0], loss_mask, amp).mean()
+
+        tl = getattr(self.args, 'track_loss', None)
+        if tl:
+            # noisykeypoints: keypoints move from A to B as the CoTracker3 tracks do there (loss/track_loss.py)
+            if tracks is None:
+                raise ValueError('track_loss needs the `tracks` config (precomputed tracks)')
+            ka = torch.stack(output[4], -1)       # keypoints of A (x, y)
+            kb = torch.stack(output[1], -1)       # keypoints of B
+            tloss, share = track_agreement(ka, kb, tracks, float(tl.get('sigma', 0.05)), float(tl.get('min_weight', 0.5)))
+            self.last_track_loss, self.last_track_share = float(tloss.detach()), float(share)
+            loss = loss + float(tl.get('weight', 1.0)) * tloss
 
         fgp = getattr(self.args, 'fg_penalty', None)
         if fgp:

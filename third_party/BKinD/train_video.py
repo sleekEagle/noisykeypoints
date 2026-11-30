@@ -304,6 +304,9 @@ def train(train_loader, model, loss_module, optimizer, epoch, args, scaler):
                 sc = loss_module.last_scale
                 print('scales', ' '.join(f'x{f}: L {l:.4f} w {w:.3f}' for f, l, w in
                                          zip(sc['factors'], sc['L'].tolist(), sc['weight'].tolist())), flush=True)
+            if getattr(args, 'track_loss', None):  # noisykeypoints: track agreement (loss/track_loss.py)
+                print(f'track_loss {loss_module.last_track_loss:.4f} (keypoints with tracks nearby '
+                      f'{loss_module.last_track_share:.2f})', flush=True)
             if getattr(args, 'fg_penalty', None):  # noisykeypoints: share of heatmap mass off the foreground
                 print(f'fg_penalty {loss_module.last_fg_penalty:.4f}', flush=True)
 

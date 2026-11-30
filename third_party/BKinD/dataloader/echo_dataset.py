@@ -15,6 +15,12 @@ motion_mask (config, for the foreground penalty loss/fg_penalty.py): background 
 frames of the video (fixed probe, short clips); the mask of a pair = max over A and B of
 clip(blur(|frame - background|, sigma) / tau), computed at 112 px on the clean frames and resized to
 image_size. Backgrounds are cached in <root>/backgrounds/clean.npz. Clean frames only for now.
+
+tracks (config, for the track-agreement loss loss/track_loss.py): {dir, max_points}. dir holds
+scripts/precompute_tracks_echo.py's <video>.npz (tracks of the same pairs, px at 112). Item 9 is then a
+(max_points, 5) tensor: x_A, y_A, x_B, y_B in the keypoint coordinates, valid (a random subset of the
+pair's tracks; zero rows when fewer). Keypoint coordinates: the 32 x 32 heatmap's cell centres span
+[-1, 1], i.e. x128 = 1.5 + (u + 1) / 2 * 124, and 112 -> 128 is PIL's resize, x128 = (x112 + 0.5) * 128 / 112 - 0.5.
 """
 import json
 import os
@@ -70,7 +76,7 @@ def echo_pairs(root, split, frame_gap_s=0.1, pair_stride=10):
 
 class EchoDataset(data.Dataset):
     def __init__(self, root, transform=None, target_transform=None, image_size=(128, 128), split='TRAIN',
-                 frame_gap_s=0.1, pair_stride=10, noise=None, rotation=True, motion_mask=None):
+                 frame_gap_s=0.1, pair_stride=10, noise=None, rotation=True, motion_mask=None, tracks=None):
         self.root, self.split = root, split
         self.samples = echo_pairs(root, split, frame_gap_s, pair_stride)
         self.transform, self.target_transform = transform, target_transform
@@ -79,6 +85,11 @@ class EchoDataset(data.Dataset):
         self.rotation = rotation
         if rotation:
             self.transform_rot = RandomRotation(180)
+        self.tracks = dict(tracks) if tracks else None
+        if self.tracks:
+            assert not noise, 'echo tracks: clean frames only for now'
+            assert abs(image_size[0] - 128) < 1, 'echo tracks: the coordinate map assumes 128 px'
+            print(f'tracks: {self.tracks}', flush=True)
         self.motion_mask = dict(motion_mask) if motion_mask else None
         self.backgrounds = None
         if self.motion_mask:
@@ -115,7 +126,31 @@ class EchoDataset(data.Dataset):
             fg = np.clip(fg / tau, 0, 1).astype(np.float32)
             fg = np.asarray(Image.fromarray(fg, 'F').resize((width, height), Image.BILINEAR))
             loss_mask = torch.from_numpy(fg.copy()).unsqueeze(0)
-        return image0, image1, loss_mask, mask, rot_image1, rot_image2, rot_image3, paths[0], paths[1]
+        out = (image0, image1, loss_mask, mask, rot_image1, rot_image2, rot_image3, paths[0], paths[1])
+        if self.tracks:
+            out = out + (self._tracks(name, t0),)
+        return out
+
+    def _tracks(self, name, t):
+        n_max = int(self.tracks.get('max_points', 512))
+        out = torch.zeros(n_max, 5)
+        f = os.path.join(self.tracks['dir'], name + '.npz')
+        if not os.path.exists(f):  # no tracks for this video (e.g. still being computed): no loss for this pair
+            return out
+        z = np.load(f)
+        p = np.flatnonzero(z['frames'] == t)
+        if not len(p):
+            return out
+        s, e = int(z['offsets'][p[0]]), int(z['offsets'][p[0] + 1])
+        idx = np.arange(s, e)
+        if len(idx) > n_max:
+            idx = np.random.choice(idx, n_max, replace=False)
+        if len(idx):
+            ab = np.concatenate([z['a'][idx], z['b'][idx]], 1).astype(np.float32)   # px at 112
+            x128 = (ab + 0.5) * 128 / 112 - 0.5
+            out[:len(idx), :4] = torch.from_numpy((x128 - 1.5) / 62 - 1)
+            out[:len(idx), 4] = 1
+        return out
 
     def __len__(self):
         return len(self.samples)

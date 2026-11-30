@@ -87,7 +87,7 @@ def load_dataloader(args):
         from dataloader import echo_dataset
         noise = getattr(args, 'noise', None)
         print('noise:', noise)
-        for opt in ('tracks', 'temporal', 'input_frames'):
+        for opt in ('temporal', 'input_frames'):
             assert not getattr(args, opt, None), f'{opt} is not supported for EchoNet yet'
         motion_mask = getattr(args, 'motion_mask', None)  # foreground for fg_penalty (echo_dataset.py)
         print('motion mask:', motion_mask)
@@ -95,7 +95,8 @@ def load_dataloader(args):
         kw = dict(image_size=[args.image_size, args.image_size], noise=noise,
                   frame_gap_s=float(getattr(args, 'frame_gap_s', 0.1)),
                   pair_stride=int(getattr(args, 'pair_stride', 10)))
-        train_dataset = echo_dataset.EchoDataset(args.data, tf, tf, split='TRAIN', motion_mask=motion_mask, **kw)
+        train_dataset = echo_dataset.EchoDataset(args.data, tf, tf, split='TRAIN', motion_mask=motion_mask,
+                                                 tracks=getattr(args, 'tracks', None), **kw)
         val_dataset = echo_dataset.EchoDataset(args.data, tf, tf, split='VAL', **kw)
 
     elif args.dataset == 'custom_dataset':

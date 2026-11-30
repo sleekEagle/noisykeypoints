@@ -28,6 +28,11 @@ Writes <runs>/<run>/eval_echo[_<noise>]_<split>/metrics.{json,txt} (+ keypoints.
 frames) and appends one line to <runs>/eval_echo_summary.tsv.
 
     python scripts/eval_echonet.py --run EchoNet_clean_s1 [--split VAL] [--eval-noise clean]
+
+--save-kpts writes every frame's keypoints and confidence (heatmap peak) of the fit + eval videos to
+<out>/all_keypoints.npz (keys <video> (T, K, 2) in [-1, 1] and <video>__conf (T, K)), for
+scripts/track_refine_echo.py. --keypoints <npz> scores keypoints from such a file instead of running the
+detector (output folder <run>/<tag>, summary label <run>+<tag>).
 """
 import argparse
 import json
@@ -92,14 +97,15 @@ def extract(ckpt_path, data, items, noise, nkpts, S, batch, workers):
     model = model.to(dev).eval()
     print(f'loaded {ckpt_path} (epoch {ck.get("epoch")})', flush=True)
     dl = torch.utils.data.DataLoader(Frames(data, items, noise, S), batch_size=batch, num_workers=workers)
-    ks, t0 = [], time.time()
+    ks, cs, t0 = [], [], time.time()
     with torch.no_grad(), torch.autocast(dev, dtype=torch.float16 if dev == 'cuda' else torch.bfloat16):
         for i, x in enumerate(dl):
             out = model(x.to(dev, non_blocking=True))
             ks.append(torch.stack(out[0], dim=-1).float().cpu().numpy())
+            cs.append(out[5].float().cpu().numpy())
             if i % 200 == 0:
                 print(f'  {i * batch}/{len(items)} frames, {time.time() - t0:.0f} s', flush=True)
-    return np.concatenate(ks), ck.get('epoch')
+    return np.concatenate(ks), np.concatenate(cs), ck.get('epoch')
 
 
 def fit_predict(Xa, Ya, Xb, bias=False):
@@ -189,6 +195,9 @@ def main():
     ap.add_argument('--image-size', type=int, default=128)
     ap.add_argument('--batch', type=int, default=256)
     ap.add_argument('--workers', type=int, default=8)
+    ap.add_argument('--save-kpts', action='store_true', help='also save the keypoints + confidence of every frame')
+    ap.add_argument('--keypoints', default=None, help='score keypoints from this npz instead of the detector')
+    ap.add_argument('--tag', default=None, help='output folder name with --keypoints')
     a = ap.parse_args()
 
     info = json.load(open(os.path.join(a.data, 'videos.json')))
@@ -218,15 +227,19 @@ def main():
         cfg, cfg_path = run_config(run, a.runs) if a.source == 'model' else ({}, '')
         noise = (cfg or {}).get('noise') if a.eval_noise == 'train' else eval_noise_spec(a.eval_noise)
         t0 = time.time()
-        if a.source == 'model':
+        if a.source == 'model' and a.keypoints:
+            z = np.load(a.keypoints)
+            tracks, epoch = {v: z[v].astype(np.float64) for v in fit + ev}, None
+        elif a.source == 'model':
             items = [(v, t) for v in fit + ev for t in range(info[v]['frames'])]
-            K, epoch = extract(os.path.join(a.runs, run, 'checkpoint.pth.tar'), a.data, items, noise,
-                               a.nkpts, a.image_size, a.batch, a.workers)
-            tracks, i = {}, 0
+            K, C, epoch = extract(os.path.join(a.runs, run, 'checkpoint.pth.tar'), a.data, items, noise,
+                                  a.nkpts, a.image_size, a.batch, a.workers)
+            tracks, confs, i = {}, {}, 0
             for v in fit + ev:
                 n = info[v]['frames']
-                tracks[v] = K[i:i + n]
+                tracks[v], confs[v] = K[i:i + n], C[i:i + n]
                 i += n
+        if a.source == 'model':
             pick = lambda videos, fr: np.concatenate([tracks[v][list(f)] for v, f in zip(videos, fr)])
             X_fit, X_ev = pick(fit, fr_fit), pick(ev_lab, fr_ev)
         else:
@@ -237,7 +250,8 @@ def main():
             else:
                 X_fit = rng.uniform(-1, 1, (len(lm_fit), a.nkpts, 2))
                 X_ev = rng.uniform(-1, 1, (len(lm_ev), a.nkpts, 2))
-        res = dict(run=run if a.source == 'model' else f'sanity_{a.source}', epoch=epoch, noise=noise,
+        label = run + (f'+{a.tag}' if a.keypoints else '')
+        res = dict(run=label if a.source == 'model' else f'sanity_{a.source}', epoch=epoch, noise=noise,
                    eval_noise=a.eval_noise, split=a.split, fit_videos=len(fit), eval_videos=len(ev),
                    eval_labelled=len(ev_lab))
 
@@ -274,6 +288,8 @@ def main():
             res['ef_traj'] = dict(probe_scores(p, ef_ev, ef_fit.mean()), alpha=al)
 
         tag = f'eval_echo{"" if a.eval_noise == "train" else "_" + a.eval_noise}_{a.split.lower()}'
+        if a.keypoints:
+            tag = a.tag or 'eval_echo_' + os.path.basename(a.keypoints).replace('.npz', '')
         out = os.path.join(a.runs, run, tag) if a.source == 'model' else os.path.join(a.runs, 'eval_echo_sanity', a.source)
         os.makedirs(out, exist_ok=True)
         json.dump(res, open(os.path.join(out, 'metrics.json'), 'w'), indent=1)
@@ -288,6 +304,9 @@ def main():
         with open(summary, 'a') as fh:
             fh.write(line + '\n')
         print(line, f'({(time.time() - t0) / 60:.1f} min)', flush=True)
+        if a.save_kpts and a.source == 'model' and not a.keypoints:
+            np.savez(os.path.join(out, 'all_keypoints.npz'), **{v: tracks[v].astype(np.float32) for v in tracks},
+                     **{v + '__conf': confs[v].astype(np.float32) for v in confs})
         if a.source == 'model':
             np.savez_compressed(os.path.join(out, 'keypoints.npz'), fit=X_fit, eval=X_ev, eval_videos=np.array(ev_lab),
                                 eval_frames=fr_ev)
