@@ -65,7 +65,12 @@ class Pairs(torch.utils.data.Dataset):
         s, e = int(z['offsets'][p]), int(z['offsets'][p + 1])
         idx = np.arange(s, e)
         if len(idx) > self.n_pts:
-            idx = rng.choice(idx, self.n_pts, replace=False)
+            if self.flip:  # training: favour points that move (most barely move in 0.1 s)
+                d = np.linalg.norm(z['b'][idx].astype(np.float32) - z['a'][idx].astype(np.float32), axis=1)
+                w = 0.05 + np.clip(d, 0, 3)
+                idx = rng.choice(idx, self.n_pts, replace=False, p=w / w.sum())
+            else:
+                idx = rng.choice(idx, self.n_pts, replace=False)
         a = px112_to_unit(z['a'][idx].astype(np.float32))
         b = px112_to_unit(z['b'][idx].astype(np.float32))
         fr = frames_of(self.data, v)
