@@ -219,7 +219,8 @@ def main():
                                      persistent_workers=True)
     steps = min(len(dl), a.max_steps or len(dl))
     opt = torch.optim.AdamW(trk.parameters(), lr=a.lr, weight_decay=1e-4)
-    sched = torch.optim.lr_scheduler.OneCycleLR(opt, a.lr, total_steps=a.epochs * steps, pct_start=0.05)
+    sched = torch.optim.lr_scheduler.OneCycleLR(opt, a.lr, total_steps=a.epochs * steps,
+                                                pct_start=max(0.05, 3 / (a.epochs * steps)))
     say(f'{a.name}: detector {a.run}, {len(ds)} TRAIN pairs ({len(train_v)} videos), {steps} steps/epoch, '
         f'{len(val_dl.dataset)} VAL pairs, tracker {sum(p.numel() for p in trk.parameters()) / 1e6:.2f} M params')
     hist = []
