@@ -37,6 +37,8 @@ DATASETS = {
     'calms21': dict(config='CalMS21_clean.yaml', reserve=0.5, poll=5),
     'jhmdb': dict(config='JHMDB.yaml', reserve=0.7, poll=2),
     'echonet': dict(config='EchoNet.yaml', reserve=0.5, poll=5, workers=6),
+    # JHMDB split 1, still-camera clips only, prepared on the pod (prepare_jhmdb_bkind.py --still-only)
+    'jhmdb_still': dict(config='JHMDB.yaml', reserve=0.5, poll=5, workers=6),
 }
 
 
@@ -121,6 +123,24 @@ def prepare_echonet(data):
     assert not missing, f'{len(missing)} videos missing, e.g. {missing[:3]}'
     print('data ready:', len(info), 'videos')
     return dst
+
+
+def prepare_jhmdb_still(data):
+    """Copy the prepared still-camera split (INPUT/JHMDB_bkind/split1_still, with clips.json) to
+    `data`/jhmdb_still (local disk). Returns (split folder, raw JHMDB folder with joint_positions)."""
+    src, dst = f'{INPUT}/JHMDB_bkind/split1_still', f'{data}/jhmdb_still'
+    assert os.path.exists(f'{src}/clips.json'), f'{src} is missing or incomplete (no clips.json)'
+    if not os.path.exists(f'{dst}/clips.json'):
+        shutil.rmtree(dst, ignore_errors=True)
+        t = time.time()
+        shutil.copytree(src, dst, ignore=shutil.ignore_patterns('clips.json'))
+        shutil.copyfile(f'{src}/clips.json', f'{dst}/clips.json')  # last: marks a complete copy
+        print(f'copied {src} -> {dst} in {(time.time() - t) / 60:.1f} min')
+    meta = json.load(open(f'{dst}/clips.json'))
+    for part in ('train', 'val'):
+        c = [m for m in meta.values() if m['split'] == part]
+        print(f'{part}: {len(c)} clips, {sum(m["nframes"] for m in c)} frames')
+    return dst, f'{INPUT}/JHMDB'
 
 
 def prepare_jhmdb(data):
@@ -322,6 +342,8 @@ def run(dataset, runs, max_hours=11.5, t0=None, data='/kaggle/temp', out='/kaggl
         split = prepare_calms21(data)
     elif dataset == 'echonet':
         split = prepare_echonet(data)
+    elif dataset == 'jhmdb_still':
+        split, jhmdb = prepare_jhmdb_still(data)
     else:
         split, jhmdb = prepare_jhmdb(data)
 
@@ -329,6 +351,6 @@ def run(dataset, runs, max_hours=11.5, t0=None, data='/kaggle/temp', out='/kaggl
     make_configs(runs, d['config'], split, out, train_hours, runs_per_gpu, d.get('workers', 2))
     train(runs, d['poll'], t0)
     report(runs)
-    if dataset == 'jhmdb':
+    if dataset in ('jhmdb', 'jhmdb_still'):
         score_jhmdb(runs, split, jhmdb)
     return runs

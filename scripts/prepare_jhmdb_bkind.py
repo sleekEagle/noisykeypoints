@@ -8,6 +8,10 @@ Output:  <out>/split<k>/{train,val}/<action>__<clip>/image_XXXXX.jpg
     into these files in place; noisy versions must be written as new files.
 Also writes <out>/split<k>/clips.json listing each clip's action, split and
 frame count, for the evaluation code.
+
+--still-only keeps only clips tagged _nm_ (no camera motion; HMDB51 meta tag) and writes
+<out>/split<k>_still. --offset o uses frames o .. o+n-1 of each clip (o = 0 for JHMDB_rgb.zip; check
+the official Rename_Images frames with scripts/check_jhmdb_offset.py first).
 """
 import argparse
 import json
@@ -44,10 +48,12 @@ def main():
     p.add_argument('--out', default=r'D:\datasets\keypoint\JHMDB_bkind')
     p.add_argument('--split', type=int, default=1, choices=[1, 2, 3])
     p.add_argument('--workers', type=int, default=32, help='files copied at the same time')
+    p.add_argument('--still-only', action='store_true', help='only clips without camera motion (_nm_)')
+    p.add_argument('--offset', type=int, default=0, help='first frame used (joint frame t = frame t + offset)')
     a = p.parse_args()
 
     split = read_split(os.path.join(a.jhmdb, 'splits'), a.split)
-    root = os.path.join(a.out, f'split{a.split}')
+    root = os.path.join(a.out, f'split{a.split}' + ('_still' if a.still_only else ''))
     if os.path.exists(root):
         # A folder without clips.json is a half-finished (interrupted) build.
         done = os.path.exists(os.path.join(root, 'clips.json'))
@@ -64,11 +70,13 @@ def main():
     meta = {}
     for action in listdir(a.jhmdb, 'joint_positions'):
         for clip in listdir(a.jhmdb, 'joint_positions', action):
+            if a.still_only and '_nm_' not in clip:
+                continue
             pos = sio.loadmat(os.path.join(a.jhmdb, 'joint_positions', action, clip,
                                            'joint_positions.mat'))['pos_img']
             n = pos.shape[2]
             src = os.path.join(a.jhmdb, 'frames', action, clip)
-            frames = sorted(os.listdir(src))
+            frames = sorted(f for f in os.listdir(src) if not f.startswith('.'))[a.offset:]
             assert len(frames) >= n, (clip, len(frames), n)
             part = split[clip]
             dst = os.path.join(root, part, f'{action}__{clip}')
@@ -76,7 +84,7 @@ def main():
             for f in frames[:n]:
                 jobs.append(pool.submit(link_or_copy, os.path.join(src, f), os.path.join(dst, f)))
             meta[f'{action}__{clip}'] = {'action': action, 'clip': clip,
-                                         'split': part, 'nframes': n}
+                                         'split': part, 'nframes': n, 'offset': a.offset}
         print(f'{action}: queued', flush=True)
 
     for j in jobs:
