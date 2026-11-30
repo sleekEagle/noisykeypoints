@@ -20,10 +20,11 @@ import numpy as np
 ap = argparse.ArgumentParser()
 ap.add_argument('--run', required=True)
 ap.add_argument('--runs', default='/workspace/runs')
+ap.add_argument('--refine', default='track_refine', help='folder (in the run) holding tracks.npz')
 a = ap.parse_args()
 base = os.path.join(a.runs, a.run)
 z = np.load(os.path.join(base, 'eval_echo_val', 'all_keypoints.npz'))
-tr = np.load(os.path.join(base, 'track_refine', 'tracks.npz'))
+tr = np.load(os.path.join(base, a.refine, 'tracks.npz'))
 videos = sorted(tr.files)
 res = {k: {} for k in ['gate_q10', 'gate_q25', 'soft_p1', 'soft_p2']}
 share = {k: [] for k in res}
@@ -40,9 +41,9 @@ for v in videos:
         share[f'soft_p{p}'].append(1 - w.mean())
 rep = {}
 for k, d in res.items():
-    np.savez(os.path.join(base, 'track_refine', f'{k}.npz'), **d)
+    np.savez(os.path.join(base, a.refine, f'{k}.npz'), **d)
     acc = np.concatenate([np.linalg.norm(np.diff((p + 1) / 2 * 112, 2, axis=0), axis=-1).ravel()
                           for p in d.values() if len(p) >= 3])
     rep[k] = dict(jitter_px=float(acc.mean()), track_share=float(np.mean(share[k])))
-json.dump(rep, open(os.path.join(base, 'track_refine', 'report_gate.json'), 'w'), indent=1)
+json.dump(rep, open(os.path.join(base, a.refine, 'report_gate.json'), 'w'), indent=1)
 print(json.dumps(rep, indent=1))

@@ -188,6 +188,7 @@ def main():
     ap.add_argument('--val-videos', type=int, default=300)
     ap.add_argument('--max-steps', type=int, default=None, help='steps per epoch (smoke test)')
     ap.add_argument('--check-only', action='store_true')
+    ap.add_argument('--no-cnn', action='store_true', help='ablation: no own image CNN, detector features only')
     a = ap.parse_args()
     dev = 'cuda'
     torch.manual_seed(1)
@@ -198,7 +199,7 @@ def main():
     train_v = list(np.random.default_rng(0).permutation(split('TRAIN')))[:a.limit]
     val_v = list(np.random.default_rng(0).permutation(split('VAL')))[:a.val_videos]
     det = load_detector(os.path.join(a.runs, a.run, 'checkpoint.pth.tar'), dev)
-    trk = PointTracker().to(dev)
+    trk = PointTracker(cnn=not a.no_cnn).to(dev)
     log = open(os.path.join(out, 'log.txt'), 'a')
 
     def say(s):

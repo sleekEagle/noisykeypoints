@@ -23,11 +23,13 @@ def sample(fmap, pts):
 
 
 class PointTracker(nn.Module):
-    def __init__(self, in_ch=256, feat=128, d=192, layers=3, heads=4, iters=4, radius=3, levels=3, grid=32):
+    def __init__(self, in_ch=256, feat=128, d=192, layers=3, heads=4, iters=4, radius=3, levels=3, grid=32,
+                 cnn=True):
         super().__init__()
         self.iters, self.radius, self.levels, self.grid = iters, radius, levels, grid
-        self.proj = nn.Conv2d(in_ch, feat // 2, 1)
-        self.cnn = nn.Sequential(
+        # cnn=False (ablation): detector features only, projected to all `feat` channels
+        self.proj = nn.Conv2d(in_ch, feat // 2 if cnn else feat, 1)
+        self.cnn = None if not cnn else nn.Sequential(
             nn.Conv2d(3, 32, 3, 2, 1), nn.GroupNorm(4, 32), nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, 3, 2, 1), nn.GroupNorm(8, 64), nn.ReLU(inplace=True),
             nn.Conv2d(64, feat // 2, 3, 1, 1))
@@ -45,6 +47,8 @@ class PointTracker(nn.Module):
 
     def features(self, fm, img):
         """fm: frozen detector map (B, 256, 32, 32); img: the normalised frame (B, 3, 128, 128)."""
+        if self.cnn is None:
+            return self.fuse(self.proj(fm))
         return self.fuse(torch.cat([self.proj(fm), self.cnn(img)], 1))
 
     def forward(self, fa, fb, q, valid=None):
