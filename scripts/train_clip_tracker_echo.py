@@ -91,14 +91,34 @@ def query_pos(pts, tq):
     return torch.gather(pts, 2, tq[:, :, None, None].expand(-1, -1, 1, 2))[:, :, 0]
 
 
-def epe(trk, det, loader, dev):
+def run_clip(trk, fc, q, tq, valid=None, iters=None, grow=False):
+    """Final estimates (B, N, T, 2). grow (queries at frame 0 only): track frames 0-1, then 0-3, then 0-7, ...;
+    each longer pass starts from the previous answers, new frames from the last answered frame."""
+    T = fc.shape[1]
+    if not grow:
+        return trk(fc, q, tq, valid, iters=iters)[-1]
+    p, L = None, 2
+    while True:
+        L = min(L, T)
+        init = q[:, :, None].expand(-1, -1, L, -1).clone()
+        if p is not None:
+            n = p.shape[2]
+            init[:, :, :n] = p
+            init[:, :, n:] = p[:, :, -1:]
+        p = trk(fc[:, :L], q, tq, valid, init=init, iters=iters)[-1]
+        if L == T:
+            return p
+        L *= 2
+
+
+def epe(trk, det, loader, dev, iters=None, grow=False):
     trk.eval()
     err, still = [], []
     with torch.no_grad():
         for x, pts, vis, tq, valid in loader:
             x, pts, vis, tq, valid = [y.to(dev) for y in (x, pts, vis, tq, valid)]
             q = query_pos(pts, tq)
-            pred = trk(clip_feats(det, trk, x), q, tq, valid)[-1]
+            pred = run_clip(trk, clip_feats(det, trk, x), q, tq, valid, iters, grow)
             m = vis & valid[..., None] & (torch.arange(pts.shape[2], device=dev) != tq[..., None])
             err.append(((pred - pts).norm(dim=-1) * PX)[m].cpu())
             still.append(((q[:, :, None] - pts).norm(dim=-1) * PX)[m].cpu())
@@ -109,7 +129,7 @@ def epe(trk, det, loader, dev):
                 nomotion_moving=float(n[mv].mean()), moving_share=float(mv.mean()), points=int(len(e)))
 
 
-def check_ed_es(trk, det, data, videos, info, pair_tracks, T, step_s, dev):
+def check_ed_es(trk, det, data, videos, info, pair_tracks, T, step_s, dev, iters=None, grow=False):
     """Traced apex / annulus / outline from the first traced frame to the other, by chaining clips of T frames."""
     lab = np.load(os.path.join(data, 'labels.npz'))
     cot = {}
@@ -140,7 +160,7 @@ def check_ed_es(trk, det, data, videos, info, pair_tracks, T, step_s, dev):
             k = 0
             while k < len(stops) - 1:
                 c = f[k:k + T][None]                                             # up to T frames, starting at k
-                out = trk(c, p, torch.zeros(p.shape[:2], dtype=torch.long, device=dev))[-1]
+                out = run_clip(trk, c, p, torch.zeros(p.shape[:2], dtype=torch.long, device=dev), None, iters, grow)
                 p = out[:, :, -1]
                 k += c.shape[1] - 1
             u = p[0].cpu().numpy()
@@ -176,6 +196,8 @@ def main():
     ap.add_argument('--max-steps', type=int, default=None, help='steps per epoch (smoke test)')
     ap.add_argument('--check-only', action='store_true')
     ap.add_argument('--no-cnn', action='store_true')
+    ap.add_argument('--test-iters', type=int, default=None, help='--check-only: update steps (default as trained)')
+    ap.add_argument('--grow', action='store_true', help='--check-only: grow the clip 2 -> 4 -> 8 frames, warm start')
     a = ap.parse_args()
     dev = 'cuda'
     torch.manual_seed(1)
@@ -200,8 +222,10 @@ def main():
                                          num_workers=a.workers)
     if a.check_only:
         trk.load_state_dict(torch.load(os.path.join(out, 'tracker.pt'), map_location=dev)['tracker'])
-        say(json.dumps(dict(val=epe(trk, det, val_dl, dev),
-                            ed_es=check_ed_es(trk, det, a.data, val_v, info, a.pair_tracks, T, step_s, dev))))
+        say('CHECK ' + json.dumps(dict(iters=a.test_iters or trk.iters, grow=a.grow,
+                                       val=epe(trk, det, val_dl, dev, a.test_iters, a.grow),
+                                       ed_es=check_ed_es(trk, det, a.data, val_v, info, a.pair_tracks, T, step_s,
+                                                         dev, a.test_iters, a.grow))))
         return
     ds = Clips(a.data, a.tracks, train_v, a.points, True)
     dl = torch.utils.data.DataLoader(ds, batch_size=a.batch, shuffle=True, num_workers=a.workers, drop_last=True,

@@ -101,8 +101,9 @@ class ClipTracker(PointTracker):
         self.time_layers = nn.ModuleList([mk() for _ in range(n_layers)])
         self.point_layers = nn.ModuleList([mk() for _ in range(n_layers)])
 
-    def forward(self, fc, q, tq, valid=None):
-        """fc (B, T, C, H, W) clip features; q (B, N, 2) query positions in frame tq (B, N) long; valid (B, N).
+    def forward(self, fc, q, tq, valid=None, init=None, iters=None):
+        """fc (B, T, C, H, W) clip features; q (B, N, 2) query positions in frame tq (B, N) long; valid (B, N);
+        init (B, N, T, 2) optional starting estimates (default: q in every frame); iters overrides self.iters.
         Returns the list of estimates after each iteration, each (B, N, T, 2)."""
         B, T, C, H, W = fc.shape
         N = q.shape[1]
@@ -113,9 +114,9 @@ class ClipTracker(PointTracker):
         pyr = [flat] + [F.avg_pool2d(flat, 2 ** l) for l in range(1, self.levels)]
         pad = None if valid is None else (~valid)[:, None].expand(-1, T, -1).reshape(B * T, N)
         fixed = (torch.arange(T, device=q.device)[None, None] == tq[..., None])[..., None]   # (B, N, T, 1)
-        p, outs = q[:, :, None].expand(-1, -1, T, -1).clone(), []
-        ww = self.offsets.shape[0]
-        for _ in range(self.iters):
+        p = q[:, :, None].expand(-1, -1, T, -1).clone() if init is None else torch.where(fixed, q[:, :, None], init)
+        outs, ww = [], self.offsets.shape[0]
+        for _ in range(iters or self.iters):
             p = p.detach()
             pt = p.permute(0, 2, 1, 3).reshape(B * T, N, 2)                               # per frame
             corr = []
