@@ -111,7 +111,7 @@ class Visualizer:
         kp_array = spatial_size * (kp_array + 1) / 2
         num_kp = kp_array.shape[0]
         for kp_ind, kp in enumerate(kp_array):
-            rr, cc = disk(kp[1], kp[0], self.kp_size, shape=image.shape[:2])
+            rr, cc = disk((kp[1], kp[0]), self.kp_size, shape=image.shape[:2])  # noisykeypoints: new skimage API
             image[rr, cc] = np.array(self.colormap(kp_ind / num_kp))[:3]
         return image
 
