@@ -73,3 +73,64 @@ class PointTracker(nn.Module):
             p = p + self.out(h) * cell
             outs.append(p)
         return outs
+
+
+class ClipTracker(PointTracker):
+    """noisykeypoints: the tracker over a clip of T frames (CoTracker-style), same features as PointTracker.
+
+    Each query point has a query frame tq and position q there. The tracker keeps an estimate of its position
+    in every frame of the clip (starts at q everywhere) and updates all of them `iters` times. Per point and
+    frame the token holds [correlation of the query feature with that frame around the estimate (3 levels),
+    the frame's feature at the estimate, the query feature, displacement from q] + a time embedding. The
+    transformer alternates attention across time (one point's T tokens) and across points (one frame's N
+    tokens). The estimate at the query frame stays fixed at q.
+    """
+
+    def __init__(self, max_frames=16, **kw):
+        super().__init__(**kw)
+        feat = self.fuse.out_channels
+        d = self.out.in_features
+        heads = self.tf.layers[0].self_attn.num_heads
+        n_layers = len(self.tf.layers)
+        w = 2 * self.radius + 1
+        del self.tf
+        self.inp = nn.Sequential(nn.Linear(self.levels * w * w + 2 * feat + 2, d), nn.GELU(), nn.Linear(d, d))
+        self.time_emb = nn.Parameter(torch.zeros(max_frames, d))
+        nn.init.normal_(self.time_emb, std=0.02)
+        mk = lambda: nn.TransformerEncoderLayer(d, heads, 4 * d, dropout=0.0, batch_first=True, norm_first=True)
+        self.time_layers = nn.ModuleList([mk() for _ in range(n_layers)])
+        self.point_layers = nn.ModuleList([mk() for _ in range(n_layers)])
+
+    def forward(self, fc, q, tq, valid=None):
+        """fc (B, T, C, H, W) clip features; q (B, N, 2) query positions in frame tq (B, N) long; valid (B, N).
+        Returns the list of estimates after each iteration, each (B, N, T, 2)."""
+        B, T, C, H, W = fc.shape
+        N = q.shape[1]
+        cell = 2.0 / (self.grid - 1)
+        flat = fc.reshape(B * T, C, H, W)
+        qa = sample(flat, q[:, None].expand(-1, T, -1, -1).reshape(B * T, N, 2)).reshape(B, T, N, C)
+        qf = torch.gather(qa, 1, tq[:, None, :, None].expand(-1, 1, -1, C))[:, 0]   # (B, N, C) at each query frame
+        pyr = [flat] + [F.avg_pool2d(flat, 2 ** l) for l in range(1, self.levels)]
+        pad = None if valid is None else (~valid)[:, None].expand(-1, T, -1).reshape(B * T, N)
+        fixed = (torch.arange(T, device=q.device)[None, None] == tq[..., None])[..., None]   # (B, N, T, 1)
+        p, outs = q[:, :, None].expand(-1, -1, T, -1).clone(), []
+        ww = self.offsets.shape[0]
+        for _ in range(self.iters):
+            p = p.detach()
+            pt = p.permute(0, 2, 1, 3).reshape(B * T, N, 2)                               # per frame
+            corr = []
+            for l, fl in enumerate(pyr):
+                pos = pt[:, :, None] + self.offsets * cell * 2 ** l                       # (BT, N, ww, 2)
+                fs = sample(fl, pos.reshape(B * T, -1, 2)).reshape(B, T, N, ww, C)
+                corr.append((fs * qf[:, None, :, None]).sum(-1).permute(0, 2, 1, 3) / C ** 0.5)  # (B, N, T, ww)
+            cur = sample(flat, pt).reshape(B, T, N, C).permute(0, 2, 1, 3)               # (B, N, T, C)
+            disp = (p - q[:, :, None]) / cell
+            x = self.inp(torch.cat(corr + [cur, qf[:, :, None].expand(-1, -1, T, -1), disp], -1)) + self.time_emb[:T]
+            d = x.shape[-1]
+            for tl, pl in zip(self.time_layers, self.point_layers):
+                x = tl(x.reshape(B * N, T, d)).reshape(B, N, T, d)
+                x = pl(x.permute(0, 2, 1, 3).reshape(B * T, N, d), src_key_padding_mask=pad)
+                x = x.reshape(B, T, N, d).permute(0, 2, 1, 3)
+            p = torch.where(fixed, p, p + self.out(x) * cell)
+            outs.append(p)
+        return outs

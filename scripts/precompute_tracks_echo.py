@@ -16,6 +16,14 @@ displacement). Output <out>/clean/<video>.npz:
     gap, size       the pair gap (frames) and 112
 plus <out>/clean/settings.json. Finished videos are skipped, so a stopped run can be restarted.
 
+Clip mode (--clip 8, for the 8-frame tracker): instead of pairs, for every pair start t the clip of 8 frames
+t, t + step, ..., t + 7 step (step = round(--clip-step-s x fps), 2 at 50 fps) is saved: all tracks visible
+at frame t with their positions in all 8 frames and visibility. Output <out>/clips8/<video>.npz:
+    frames  (P,)        clip start frame t
+    offsets (P+1,)      points of clip p are rows offsets[p]:offsets[p+1]
+    xy      (M, 8, 2)   float16 px at 112;  vis (M, 8) bool
+    step, size
+
 Check (videos with tracings, --check): the apex, 2 annulus corners and the 40 outline points of the
 first traced frame (ED or ES) are tracked to the other traced frame and compared with the tracing there.
 Error in px and / LV length, next to the 'no motion' baseline (points assumed to stay put). Written to
@@ -75,9 +83,11 @@ def main():
     ap.add_argument('--pair-stride', type=int, default=10)
     ap.add_argument('--chunk', type=int, default=1024)
     ap.add_argument('--check', action='store_true', help='also track the traced landmarks ED <-> ES')
+    ap.add_argument('--clip', type=int, default=0, help='save clips of this many frames instead of pairs')
+    ap.add_argument('--clip-step-s', type=float, default=0.04, help='clip frame step in seconds')
     a = ap.parse_args()
 
-    out = os.path.join(a.out, 'clean')
+    out = os.path.join(a.out, f'clips{a.clip}' if a.clip else 'clean')
     os.makedirs(out, exist_ok=True)
     json.dump(dict(vars(a), model='cotracker3_offline (torch.hub facebookresearch/co-tracker)', size=SIZE),
               open(os.path.join(out, 'settings.json'), 'w'), indent=1)
@@ -107,8 +117,30 @@ def main():
                        np.clip(np.round(grid[:, 0]).astype(int), 0, SIZE - 1)]]
         n = len(frames)
         gap = max(1, int(round(a.frame_gap_s * info[name]['fps'])))
+        step = max(1, int(round(a.clip_step_s * info[name]['fps'])))
         tv = time.time()
-        if not os.path.exists(dst):
+        if a.clip and not os.path.exists(dst):
+            span = (a.clip - 1) * step
+            if n <= span:
+                continue
+            starts, counts, xys, viss = [], [], [], []
+            for s, e, ts in windows(n, span, a.win, a.pair_stride):
+                qf = sorted({0, (e - s) // 2, e - s - 1})
+                q = np.concatenate([np.concatenate([np.full((len(pts), 1), f), pts], 1) for f in qf]).astype(np.float32)
+                tr, vis = track(model, frames[s:e], q, a.chunk)
+                for t in ts:
+                    idx = t - s + np.arange(a.clip) * step
+                    keep = vis[t - s]
+                    starts.append(t)
+                    counts.append(int(keep.sum()))
+                    xys.append(tr[idx][:, keep].transpose(1, 0, 2))
+                    viss.append(vis[idx][:, keep].T)
+            offsets = np.concatenate([[0], np.cumsum(counts)]).astype(np.int64)
+            tmp = dst + '.tmp.npz'
+            np.savez_compressed(tmp, frames=np.array(starts, np.int32), offsets=offsets, step=step, size=SIZE,
+                                xy=np.concatenate(xys).astype(np.float16), vis=np.concatenate(viss))
+            os.replace(tmp, dst)
+        elif not os.path.exists(dst):
             starts, counts, pa, pb = [], [], [], []
             for s, e, ts in windows(n, gap, a.win, a.pair_stride):
                 qf = sorted({0, (e - s) // 2, e - s - 1})
