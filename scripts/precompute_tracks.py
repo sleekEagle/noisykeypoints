@@ -14,6 +14,12 @@ Finished videos are skipped, so a stopped run can be restarted.
 
     python scripts/precompute_tracks.py --frames /root/data/CalMS21_allframes/train --out /workspace/tracks
     python scripts/precompute_tracks.py ... --bench pg 95      # noise of run_specs.bench('pg', 95, seed)
+
+Clip mode (--clip 8, for the CalMS21 trackers, scripts/train_tracker_calms21.py): windows of 64 frames
+(starting every 63, so clips at i = 0, 7, ..., 56 fit), --window-stride 2 = every other window. For every
+clip start i the 8 frames i, i + step, ... (step 1) are saved with ALL tracks visible at i (still ones too):
+<out>/clips<clip>/<noise key>/<video>.npz with frames (P,), offsets (P+1,), xy (M, 8, 2) float16 px at 256
+(pixel centres at integers), vis (M, 8) bool, step.
 """
 import argparse
 import json
@@ -37,16 +43,16 @@ WIN, GAP, STRIDE = 63, 6, 7
 class Windows(torch.utils.data.Dataset):
     """Window w of a video: (start frame, uint8 frames (T, 256, 256, 3)), noised as in training."""
 
-    def __init__(self, video_dir, n_frames, noise):
-        self.dir, self.n, self.noise = video_dir, n_frames, noise
-        self.starts = list(range(0, n_frames - GAP, WIN))
+    def __init__(self, video_dir, n_frames, noise, extra=0, window_stride=1):
+        self.dir, self.n, self.noise, self.extra = video_dir, n_frames, noise, extra
+        self.starts = list(range(0, n_frames - GAP, WIN))[::window_stride]
 
     def __len__(self):
         return len(self.starts)
 
     def __getitem__(self, i):
         s = self.starts[i]
-        paths = [os.path.join(self.dir, f'image_{f:08d}.png') for f in range(s, min(s + WIN, self.n))]
+        paths = [os.path.join(self.dir, f'image_{f:08d}.png') for f in range(s, min(s + WIN + self.extra, self.n))]
         ims = [Image.open(p).convert('RGB') for p in paths]
         if self.noise:
             ims = apply_noise_pair(ims, self.noise, paths)
@@ -79,7 +85,11 @@ def main():
     ap.add_argument('--chunk', type=int, default=1024)
     ap.add_argument('--move', type=float, default=4.0)
     ap.add_argument('--workers', type=int, default=6)
+    ap.add_argument('--clip', type=int, default=0, help='save clips of this many frames (all tracks) instead of pairs')
+    ap.add_argument('--clip-step', type=int, default=1)
+    ap.add_argument('--window-stride', type=int, default=1, help='use every n-th window only')
     a = ap.parse_args()
+    span = (a.clip - 1) * a.clip_step if a.clip else GAP
 
     noise = None
     if a.bench:
@@ -87,10 +97,11 @@ def main():
         noise = run_specs.bench(a.bench[0], int(a.bench[1]), 1)['overrides']['noise']
         if noise['type'] == 'h264':
             raise SystemExit('h264 is encoded per training pair in the loader; tracks for it are not supported')
-    out = os.path.join(a.out, tracks_key(noise))
+    out = os.path.join(a.out, f'clips{a.clip}' if a.clip else '', tracks_key(noise))
     os.makedirs(out, exist_ok=True)
     settings = dict(noise=noise, window=WIN, grid=a.grid, query_frames=a.query_frames, chunk=a.chunk,
-                    move=a.move, model='cotracker3_offline (torch.hub facebookresearch/co-tracker)')
+                    move=a.move, model='cotracker3_offline (torch.hub facebookresearch/co-tracker)',
+                    clip=a.clip, clip_step=a.clip_step, window_stride=a.window_stride)
     json.dump(settings, open(os.path.join(out, 'settings.json'), 'w'), indent=1)
     print('noise:', noise, '->', out, flush=True)
 
@@ -109,7 +120,7 @@ def main():
         vdir = os.path.join(a.frames, video)
         n = len([f for f in os.listdir(vdir) if f.startswith('image_')])
         assert os.path.exists(os.path.join(vdir, f'image_{n - 1:08d}.png')), f'{video}: frames not 0..{n - 1}'
-        ds = Windows(vdir, n, noise)
+        ds = Windows(vdir, n, noise, max(0, span - GAP), a.window_stride)
         dl = torch.utils.data.DataLoader(ds, batch_size=None, num_workers=a.workers, prefetch_factor=4)
         frames_out, counts, pa, pb = [], [], [], []
         tv = time.time()
@@ -119,6 +130,17 @@ def main():
             start_pos = tr[qf, np.arange(tr.shape[1])]
             d = np.linalg.norm(tr - start_pos[None], axis=-1)
             moving = np.where(vis, d, 0).max(0) > a.move
+            if a.clip:
+                for i in range(0, len(fr) - span, STRIDE):
+                    idx = i + np.arange(a.clip) * a.clip_step
+                    keep = vis[i]
+                    frames_out.append(s + i)
+                    counts.append(int(keep.sum()))
+                    pa.append(tr[idx][:, keep].transpose(1, 0, 2))
+                    pb.append(vis[idx][:, keep].T)
+                if wi % 50 == 0:
+                    print(f'{video} window {wi + 1}/{len(ds)}  {time.time() - tv:.0f} s', flush=True)
+                continue
             for i in range(0, len(fr) - GAP, STRIDE):
                 keep = moving & vis[i] & vis[i + GAP]
                 frames_out.append(s + i)
@@ -130,8 +152,12 @@ def main():
                       f'moving points per pair {np.mean(counts[-9:]):.0f}', flush=True)
         offsets = np.concatenate([[0], np.cumsum(counts)]).astype(np.int64)
         tmp = dst + '.tmp.npz'
-        np.savez_compressed(tmp, frames=np.array(frames_out, np.int32), offsets=offsets,
-                            a=np.concatenate(pa).astype(np.float16), b=np.concatenate(pb).astype(np.float16))
+        if a.clip:
+            np.savez_compressed(tmp, frames=np.array(frames_out, np.int32), offsets=offsets, step=a.clip_step,
+                                xy=np.concatenate(pa).astype(np.float16), vis=np.concatenate(pb))
+        else:
+            np.savez_compressed(tmp, frames=np.array(frames_out, np.int32), offsets=offsets,
+                                a=np.concatenate(pa).astype(np.float16), b=np.concatenate(pb).astype(np.float16))
         os.replace(tmp, dst)
         print(f'{video}: {len(frames_out)} pairs, median {int(np.median(counts))} moving points per pair, '
               f'{time.time() - tv:.0f} s (total {time.time() - t0:.0f} s, video {vi + 1}/{len(videos)})', flush=True)
