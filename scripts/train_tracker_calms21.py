@@ -316,7 +316,7 @@ def main():
     steps = min(len(dl), a.max_steps or len(dl))
     opt = torch.optim.AdamW(trk.parameters(), lr=a.lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, a.lr, total_steps=a.epochs * steps,
-                                                pct_start=max(0.05, 3 / (a.epochs * steps)))
+                                                pct_start=min(0.3, max(0.05, 3 / (a.epochs * steps))))
     say(f'{a.name}: {a.frames}-frame tracker, detector {a.run}, noise {noise}, {len(ds)} TRAIN clips '
         f'({len(train_v)} videos), {steps} steps/epoch, {len(val)} VAL clips, {len(segs)} MARS segments '
         f'({val_v}), {sum(p.numel() for p in trk.parameters()) / 1e6:.2f} M params')
