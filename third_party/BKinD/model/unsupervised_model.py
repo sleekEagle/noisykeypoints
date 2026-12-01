@@ -87,10 +87,12 @@ class Decoder(nn.Module):
     
 class Model(nn.Module):
     def __init__(self, n_kps=10, output_dim=200, pretrained=True, output_shape=(64, 64), n_frames=1,
-                 n_scales=1, scale_sigma=None):
+                 n_scales=1, scale_sigma=None, target_only=False):
 
         super(Model, self).__init__()
         self.K = n_kps
+        # noisykeypoints: Jakab et al. 2018 baseline: the decoder sees only frame B's keypoints (A's are zeroed)
+        self.target_only = target_only
         
         channel_settings = [2048, 1024, 512, 256]
         self.output_shape = output_shape
@@ -190,6 +192,8 @@ class Model(nn.Module):
             hmaps = self._kptTomap(tr_u_x, tr_u_y, H=prev_h, W=prev_w, inv_std=std_in[i], normalize=False)
 
             hmaps_2 = self._kptTomap(u_x, u_y, H=prev_h, W=prev_w, inv_std=std_in[i], normalize=False)
+            if self.target_only:
+                hmaps_2 = torch.zeros_like(hmaps_2)
 
             hmaps = torch.cat([hmaps, hmaps_2], dim = 1)
 

@@ -15,6 +15,9 @@ Config option `change_target` picks the target (default None = BKinD's):
       Change in CoTracker3's frozen feature encoder (fnet, stride 4, 128 channels, unit length per spot):
       target = gain * clamp(1 - cos(f_A, f_B), 0, 1) at each spot, stretched back to full size. Frames are
       resized to size x size before the encoder (CoTracker3 runs at 384 x 512). Loaded once with torch.hub.
+  {type: image}
+      Baseline Jakab et al. 2018 ("conditional image generation"): the target is frame B itself in [0, 1]
+      (not a change map). Used with decoder_target_only: True and rotation/separation off (curriculum > epochs).
 """
 import torch
 import torch.nn.functional as F
@@ -88,6 +91,10 @@ def change_target(args, inputs, tr_inputs, tracks=None):
     if not cfg:
         return compute_ssim(inputs.float(), tr_inputs.float())
     kind = cfg.get('type')
+    if kind == 'image':
+        mean = torch.tensor(_MEAN, device=tr_inputs.device).view(1, 3, 1, 1)
+        std = torch.tensor(_STD, device=tr_inputs.device).view(1, 3, 1, 1)
+        return (tr_inputs.float() * std + mean).clamp(0, 1)
     if kind == 'coarse':
         return coarse_target(inputs, tr_inputs, cfg.get('factor', 4))
     if kind == 'feature':

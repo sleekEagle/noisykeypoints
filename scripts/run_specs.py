@@ -144,6 +144,15 @@ def fg_pen(run, weight=0.1, sigma=2.0, tau=0.1, step=60, window=600, seg=300):
     return dict(run, name=run['name'].replace('CalMS21_', f'CalMS21_fgp{tag}_', 1), overrides=overrides)
 
 
+def jakab(run):
+    """Baseline Jakab et al. 2018 in BKinD's code: the decoder redraws frame B itself (not the change map)
+    from A's appearance and B's keypoints only; BKinD's rotation and separation losses off (curriculum
+    100 > epochs). jakab(bench('pg', 95, 1)) -> CalMS21_jakab_pg_ssim95_s1."""
+    overrides = dict(run.get('overrides', {}), change_target=dict(type='image'), decoder_target_only=True,
+                     curriculum=100)
+    return dict(run, name=run['name'].replace('CalMS21_', 'CalMS21_jakab_', 1), overrides=overrides)
+
+
 def clean(seed):
     return dict(name=f'CalMS21_clean_s{seed}', seed=seed)
 

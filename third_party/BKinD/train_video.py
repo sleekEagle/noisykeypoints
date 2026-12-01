@@ -74,7 +74,8 @@ def main_worker(gpu, ngpus_per_node, args):
         # noisykeypoints: `multi_scale` = one decoder head per target resolution (model/scale_sigma.py)
         factors, sigma_kind = multi_scale_args(args)
         model = Model(args.nkpts, output_shape=output_shape, n_frames=n_input_frames(args),
-                      n_scales=max(len(factors), 1), scale_sigma=sigma_kind)
+                      n_scales=max(len(factors), 1), scale_sigma=sigma_kind,
+                      target_only=bool(getattr(args, 'decoder_target_only', False)))  # noisykeypoints: Jakab baseline
 
     if args.gpu is not None:
         torch.cuda.set_device(args.gpu)
