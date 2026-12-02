@@ -93,6 +93,9 @@ def main():
     ap.add_argument('--workers', type=int, default=8)
     ap.add_argument('--eval-noise', default=None, help="'clean' to score on clean frames")
     ap.add_argument('--summary', default=None)
+    ap.add_argument('--keypoints', default=None, help='npz with kpts (N_pairs, K, 2) in [-1, 1] in pairs.npz order '
+                    '(other methods: AutoLink, FOMM); scored instead of running a checkpoint')
+    ap.add_argument('--out', default=None)
     a = ap.parse_args()
     z = np.load(os.path.join(a.data, 'pairs.npz'))
     idx = np.arange(0, len(z['t']), a.stride)
@@ -105,11 +108,15 @@ def main():
     for run in a.run:
         cfg, cfg_path = run_config(run, a.runs) if a.source == 'model' else ({}, None)
         noise = None if a.eval_noise == 'clean' else cfg.get('noise')
-        out = os.path.join(a.runs, run, 'eval' + ('_clean' if a.eval_noise == 'clean' else '')) \
-            if a.source == 'model' else os.path.join(a.runs, 'eval_mpi3dhp_sanity', a.source)
+        out = a.out or (os.path.join(a.runs, run, 'eval' + ('_clean' if a.eval_noise == 'clean' else ''))
+                        if a.source == 'model' else os.path.join(a.runs, 'eval_mpi3dhp_sanity', a.source))
         os.makedirs(out, exist_ok=True)
-        epoch = None
-        if a.source == 'model':
+        epoch, conf = None, None
+        if a.source == 'model' and a.keypoints:
+            kz = np.load(a.keypoints, allow_pickle=True)
+            X = kz['kpts'][idx]
+            epoch = int(kz['epoch']) if 'epoch' in kz else None
+        elif a.source == 'model':
             print(f'== {run}: noise {noise} ({cfg_path}), {len(items)} frames', flush=True)
             X, conf, epoch = extract(os.path.join(a.runs, run, 'checkpoint.pth.tar'), items, noise, a.nkpts,
                                      a.batch, a.workers)
@@ -134,7 +141,7 @@ def main():
                 f"(floor {m['floor_err_px']:.2f} px, {m['floor_pct']:.2f}%)")
         open(os.path.join(out, 'metrics.txt'), 'w').write(line + '\n' + json.dumps(m['per_joint_px']) + '\n')
         if a.source == 'model':
-            np.savez_compressed(os.path.join(out, 'keypoints.npz'), kpts=X, conf=conf, subject=subj)
+            np.savez_compressed(os.path.join(out, 'keypoints.npz'), kpts=X, subject=subj, **({} if conf is None else dict(conf=conf)))
             with open(summary, 'a') as f:
                 f.write(line + '\n')
         print(line, flush=True)
