@@ -9,6 +9,13 @@ KINDS = dict(pg='poisson_gaussian', ll='low_light', sp='speckle', blur='motion_b
 BENCH_SSIM = [99, 98, 95, 90]  # benchmark levels 1-4 (decided 2026-11-23); see noise.py BENCH_LEVELS
 
 
+def _tag(name, tag):
+    """Insert a method tag after the dataset prefix: _tag('CalMS21_pg_ssim95_s1', 'ct4') -> CalMS21_ct4_pg_ssim95_s1,
+    _tag('MPI3DHP_clean_s1', 'ct4') -> MPI3DHP_ct4_clean_s1."""
+    prefix, rest = name.split('_', 1)
+    return f'{prefix}_{tag}_{rest}'
+
+
 def bench(kind, ssim, seed, frozen=False):
     """A benchmark cell: noise type `kind` (pg, sp, blur, h264) at SSIM 99/98/95/90, with the exact
     parameters from noise.py BENCH_LEVELS written into the config. Named CalMS21_<kind>_ssim<NN>_s<seed>
@@ -21,6 +28,18 @@ def bench(kind, ssim, seed, frozen=False):
     extra = dict(frozen=True) if frozen else {}
     return noisy(f'CalMS21_{kind}_ssim{ssim}' + ('_frozen' if frozen else ''), seed,
                  type=KINDS[kind], **params, **extra)
+
+
+def bench_mpi(kind, ssim, seed):
+    """An MPI-INF-3DHP benchmark cell (levels re-measured on its 128 px crops: noise.py BENCH_LEVELS_MPI3DHP):
+    bench_mpi('pg', 95, 1) -> MPI3DHP_pg_ssim95_s1. Train with runpod_bkind.py --dataset mpi3dhp."""
+    import os
+    import sys
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'third_party', 'BKinD'))
+    from dataloader.noise import BENCH_LEVELS_MPI3DHP
+    params = BENCH_LEVELS_MPI3DHP[KINDS[kind]][BENCH_SSIM.index(ssim)]
+    return dict(name=f'MPI3DHP_{kind}_ssim{ssim}_s{seed}', seed=seed,
+                overrides=dict(noise=dict(type=KINDS[kind], seed=0, **params)))
 
 
 def warp(run):
@@ -87,7 +106,7 @@ def coarse_target(run, factor=4):
     """Control without a tracker: BKinD's target computed on frames averaged down `factor`x
     (loss/change_target.py): coarse_target(bench('pg', 95, 1)) -> CalMS21_ct4_pg_ssim95_s1."""
     overrides = dict(run.get('overrides', {}), change_target=dict(type='coarse', factor=factor))
-    return dict(run, name=run['name'].replace('CalMS21_', f'CalMS21_ct{factor}_', 1), overrides=overrides)
+    return dict(run, name=_tag(run['name'], f'ct{factor}'), overrides=overrides)
 
 
 def multi_scale(run, factors=(1, 2, 4), sigma='global', normalize=False):
@@ -130,7 +149,7 @@ def bg_mask(run, sigma=2.0, tau=0.1, step=60, window=600, seg=300):
     bg_mask(warp(clean(1))) -> CalMS21_bgm_warp_clean_s1 (replaces the two-frame weight; floor 0.05)."""
     overrides = dict(run.get('overrides', {}),
                      motion_mask=dict(sigma=sigma, tau=tau, step=step, window=window, seg=seg))
-    return dict(run, name=run['name'].replace('CalMS21_', 'CalMS21_bgm_', 1), overrides=overrides)
+    return dict(run, name=_tag(run['name'], 'bgm'), overrides=overrides)
 
 
 def fg_pen(run, weight=0.1, sigma=2.0, tau=0.1, step=60, window=600, seg=300):
@@ -141,7 +160,7 @@ def fg_pen(run, weight=0.1, sigma=2.0, tau=0.1, step=60, window=600, seg=300):
     overrides = dict(run.get('overrides', {}),
                      motion_mask=dict(sigma=sigma, tau=tau, step=step, window=window, seg=seg, recon=False),
                      fg_penalty=dict(weight=weight))
-    return dict(run, name=run['name'].replace('CalMS21_', f'CalMS21_fgp{tag}_', 1), overrides=overrides)
+    return dict(run, name=_tag(run['name'], f'fgp{tag}'), overrides=overrides)
 
 
 def jakab(run):
@@ -150,7 +169,7 @@ def jakab(run):
     100 > epochs). jakab(bench('pg', 95, 1)) -> CalMS21_jakab_pg_ssim95_s1."""
     overrides = dict(run.get('overrides', {}), change_target=dict(type='image'), decoder_target_only=True,
                      curriculum=100)
-    return dict(run, name=run['name'].replace('CalMS21_', 'CalMS21_jakab_', 1), overrides=overrides)
+    return dict(run, name=_tag(run['name'], 'jakab'), overrides=overrides)
 
 
 def finetune(run, epochs=5, prefix='ft5', extra=None):

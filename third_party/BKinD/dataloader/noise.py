@@ -210,6 +210,17 @@ BENCH_LEVELS = {  # measured SSIM in the comments
     'h264': [{'qp': v} for v in (18, 23, 29, 34)],                            # 0.990 / 0.980 / 0.949 / 0.896
 }
 
+# noisykeypoints: the same SSIM targets on MPI-INF-3DHP (128 px colour person crops; SSIM on luminance of frame A,
+# 200 training pairs; scripts/calibrate_bench_mpi3dhp.py -> results/noise_calibration/mpi3dhp/bench.json, 2026-12-02).
+# CalMS21's parameters would be milder here (e.g. sensor 1900 photons = SSIM 0.972, not 0.95).
+BENCH_LEVELS_MPI3DHP = {
+    'poisson_gaussian': [{'photons': p, 'read': 0.6 / p} for p in (6360.0, 2800.0, 1010.0, 458.0)],
+    # 0.990 / 0.980 / 0.950 / 0.901
+    'speckle': [{'looks': v} for v in (1580.0, 697.0, 247.0, 108.0)],        # 0.990 / 0.980 / 0.950 / 0.901
+    'motion_blur': [{'length': v} for v in (1.48, 2.18, 3.76, 6.04)],         # 0.990 / 0.980 / 0.950 / 0.900
+    'h264': [{'qp': v} for v in (15, 22, 30, 37)],                            # 0.990 / 0.981 / 0.951 / 0.896
+}
+
 
 def params_for(cfg):
     """Noise function parameters from a config: a calibrated `level`, or explicit parameters."""
