@@ -175,8 +175,11 @@ class MouseDataset(data.Dataset):
             out = out + tuple(self._frame_mean(p, height, width) for p in (img_path0, img_path1))
         if self.clip_frames is not None:
             video, f = os.path.basename(os.path.dirname(img_path0)), bgsub.frame_no(img_path0)
-            paths = [os.path.join(self.clip_frames['frames'], video, f'image_{g:08d}.png')
-                     for g in range(f, f + int(self.clip_frames.get('n', 8)))]
+            paths = []
+            for g in range(f, f + int(self.clip_frames.get('n', 8))):
+                q = os.path.join(self.clip_frames['frames'], video, f'image_{g:08d}.png')
+                # the last pair of a video ends on its last frame: repeat it past the end
+                paths.append(q if os.path.exists(q) or not paths else paths[-1])
             ims = [torchvision.transforms.Resize((height, width))(self.loader(q)) for q in paths]
             ims = apply_noise_pair(ims, self.noise, paths)
             out = out + (torch.from_numpy(np.stack([np.asarray(im)[..., 0] for im in ims])),)
