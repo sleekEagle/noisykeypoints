@@ -8,7 +8,9 @@ gap = 0.4 s (10 frames at 25 fps, 20 at 50 fps), a pair every `gap` frames; both
 A's box = the 17 ground-truth joints' bounding box, made square, widened by 30% on each side (1.6x), then resized
 to 128 x 128 (PIL bilinear). Fixed studio cameras, so the crop is a still window. The 8 VNect cameras
 (0, 1, 2, 4, 5, 6, 7, 8). Frame rate is 50 fps for the sequences with ~12k frames (S1 Seq2, S3, S5), else 25
-(util/mpii_get_sequence_info.m); only the first num_frames annotation rows are used (README).
+(util/mpii_get_sequence_info.m); only the first num_frames annotation rows are used (README). Pairs whose
+joints (A or B) lie more than 25% outside the 2048 image are skipped (a few annotations are broken, joints
+thousands of px away); the number skipped per camera is saved as `skipped`.
 
 Output <out>/:
     <S>_<Seq>_cam<c>_a/image_<t:06d>.png        frame A crops (noise is added later, in the loader)
@@ -75,7 +77,10 @@ def job(args):
         return done
     ann = sio.loadmat(os.path.join(root, f'S{s}', f'Seq{q}', 'annot.mat'))
     j2 = ann['annot2'][cam, 0][:F].reshape(F, 28, 2)[:, RELEVANT].astype(np.float64)
-    starts = list(range(0, F - gap, gap))
+    lo, hi = -0.25 * 2048, 1.25 * 2048
+    ok = np.isfinite(j2).all((1, 2)) & ((j2 >= lo) & (j2 <= hi)).all((1, 2))           # (F,)
+    all_starts = list(range(0, F - gap, gap))
+    starts = [t for t in all_starts if ok[t] and ok[t + gap]]
     want_a = {t: i for i, t in enumerate(starts)}
     want_b = {t + gap: i for i, t in enumerate(starts)}
     boxes = [box_of(j2[t]) for t in starts]
@@ -106,7 +111,8 @@ def job(args):
              t=np.array(starts)[keep], gap=np.full(n, gap),
              joints_a=np.stack([to_crop(j2[starts[i]], boxes[i]) for i in keep]).astype(np.float32),
              joints_b=np.stack([to_crop(j2[starts[i] + gap], boxes[i]) for i in keep]).astype(np.float32),
-             box=np.stack([boxes[i] for i in keep]).astype(np.float32))
+             box=np.stack([boxes[i] for i in keep]).astype(np.float32),
+             skipped=np.full(n, len(all_starts) - len(starts)))
     os.replace(done + '.tmp.npz', done)
     return done
 
