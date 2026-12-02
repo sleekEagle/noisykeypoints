@@ -84,6 +84,17 @@ def load_dataloader(args):
                               image_size=[args.image_size, args.image_size],
                               loader=loader, noise=noise, input_frames=getattr(args, 'input_frames', None))
 
+    elif args.dataset == 'MPI3DHP':  # noisykeypoints: dataloader/mpi3dhp_dataset.py (128 px person-crop pairs)
+        from dataloader import mpi3dhp_dataset
+        noise = getattr(args, 'noise', None)
+        print('noise:', noise)
+        for opt in ('temporal', 'input_frames', 'motion_mask', 'tracks', 'clip_frames'):
+            assert not getattr(args, opt, None), f'{opt} is not supported for MPI3DHP yet'
+        tf = transforms.Compose([transforms.ToTensor(), normalize])  # crops are already image_size
+        kw = dict(image_size=[args.image_size, args.image_size], noise=noise)
+        train_dataset = mpi3dhp_dataset.MPI3DHPDataset(args.data, tf, tf, **kw)
+        val_dataset = mpi3dhp_dataset.MPI3DHPDataset(args.data, tf, tf, subjects=(7, 8), **kw)
+
     elif args.dataset == 'EchoNet':  # noisykeypoints: dataloader/echo_dataset.py
         from dataloader import echo_dataset
         noise = getattr(args, 'noise', None)

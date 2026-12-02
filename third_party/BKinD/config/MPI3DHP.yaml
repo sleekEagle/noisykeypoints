@@ -1,0 +1,41 @@
+# noisykeypoints: MPI-INF-3DHP, 128 px person-crop pairs 0.4 s apart (scripts/prepare_mpi3dhp.py), train subjects
+# S1-S6 (S7, S8 held out for scoring). BKinD's Human3.6M settings (config/H36M.yaml) + our experiment standard
+# (batch 32, amp, 30 epochs).
+
+# Dataset
+dataset: MPI3DHP
+data: /root/data/mpi3dhp      # pairs.npz + crop folders
+
+# Training information
+workers: 6
+epochs: 30
+start_epoch: 0
+schedule: 30
+batch_size: 32
+lr: 0.001
+momentum: 0.9
+weight_decay: 0.0001
+print_freq: 10
+pretrained: True
+gpu: 0
+val_schedule: 40        # > epochs: no val pass
+curriculum: 4
+amp: True
+seed: null
+max_hours: null
+visualize: True
+noise: null
+
+# Path to save checkpoint
+checkpoint: checkpoint/MPI3DHP
+# Specify number of keypoints
+nkpts: 10               # as BKinD on Human3.6M
+
+# Hyperparameters
+image_size: 128
+frame_gap: 10           # unused: pairs are fixed in pairs.npz (0.4 s)
+bounding_box: False     # crops are made by prepare_mpi3dhp.py
+
+perc_weight: [100.0, 1.6, 2.3, 1.8, 2.8, 100.0]
+
+evaluate: False

@@ -84,7 +84,7 @@ def download(dataset, workspace):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('runs_file')
-    ap.add_argument('--dataset', default='calms21', choices=['calms21', 'echonet', 'jhmdb_still'])
+    ap.add_argument('--dataset', default='calms21', choices=['calms21', 'echonet', 'jhmdb_still', 'mpi3dhp'])
     ap.add_argument('--max-hours', type=float, default=100.0,
                     help='stop cleanly between epochs after this long (a cost cap; RunPod has no session limit)')
     ap.add_argument('--runs-per-gpu', type=int, default=1)
@@ -109,7 +109,8 @@ def main():
     # EchoNet is prepared on the network volume by scripts/prepare_echonet.py (no Kaggle download)
     # JHMDB is downloaded from the official site and prepared on the volume (/workspace/data/jhmdb)
     inp = {'echonet': f'{a.workspace}/data/echonet_dynamic/prepared',
-           'jhmdb_still': f'{a.workspace}/data/jhmdb'}.get(a.dataset) or download(a.dataset, a.workspace)
+           'jhmdb_still': f'{a.workspace}/data/jhmdb',
+           'mpi3dhp': f'{a.workspace}/data/mpi_inf_3dhp'}.get(a.dataset) or download(a.dataset, a.workspace)
 
     # Only one launcher per pod uses the GPU at a time: a lock on the pod's local disk (not on the
     # network volume, which other pods share). --wait queues behind the launcher holding it.

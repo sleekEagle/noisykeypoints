@@ -39,6 +39,7 @@ DATASETS = {
     'echonet': dict(config='EchoNet.yaml', reserve=0.5, poll=5, workers=6),
     # JHMDB split 1, still-camera clips only, prepared on the pod (prepare_jhmdb_bkind.py --still-only)
     'jhmdb_still': dict(config='JHMDB.yaml', reserve=0.5, poll=5, workers=6),
+    'mpi3dhp': dict(config='MPI3DHP.yaml', reserve=0.5, poll=5, workers=6),
 }
 
 
@@ -123,6 +124,30 @@ def prepare_echonet(data):
     assert not missing, f'{len(missing)} videos missing, e.g. {missing[:3]}'
     print('data ready:', len(info), 'videos')
     return dst
+
+
+def prepare_mpi3dhp(data):
+    """Unpack the prepared MPI-INF-3DHP crops (INPUT/bkind128.tar, made from scripts/prepare_mpi3dhp.py
+    output) to `data`/mpi3dhp on local disk (many small files: one tar read beats a copy from the network
+    volume). pairs.npz is extracted last and marks a complete copy."""
+    dst = f'{data}/mpi3dhp'
+    if not os.path.exists(f'{dst}/pairs.npz'):
+        shutil.rmtree(dst, ignore_errors=True)
+        os.makedirs(dst)
+        t = time.time()
+        sh(['tar', 'xf', f'{INPUT}/bkind128.tar', '-C', dst, '--no-same-owner', '--exclude', 'pairs.npz'])
+        sh(['tar', 'xf', f'{INPUT}/bkind128.tar', '-C', dst, '--no-same-owner', 'pairs.npz'])
+        print(f'unpacked {INPUT}/bkind128.tar -> {dst} in {(time.time() - t) / 60:.1f} min')
+    return dst
+
+
+def score_mpi3dhp(runs, split):
+    """Score each finished MPI-INF-3DHP run into <run>/eval (held-out subjects S7, S8)."""
+    for r in runs:
+        if r['finished']:
+            print('=====', r['name'], '(scoring)')
+            sh([sys.executable, 'scripts/eval_mpi3dhp.py', '--run', r['name'], '--runs', os.path.dirname(r['dir']),
+                '--data', split, '--nkpts', str(r['cfg']['nkpts'])], cwd=REPO)
 
 
 def prepare_jhmdb_still(data):
@@ -344,6 +369,8 @@ def run(dataset, runs, max_hours=11.5, t0=None, data='/kaggle/temp', out='/kaggl
         split = prepare_echonet(data)
     elif dataset == 'jhmdb_still':
         split, jhmdb = prepare_jhmdb_still(data)
+    elif dataset == 'mpi3dhp':
+        split = prepare_mpi3dhp(data)
     else:
         split, jhmdb = prepare_jhmdb(data)
 
@@ -353,4 +380,6 @@ def run(dataset, runs, max_hours=11.5, t0=None, data='/kaggle/temp', out='/kaggl
     report(runs)
     if dataset in ('jhmdb', 'jhmdb_still'):
         score_jhmdb(runs, split, jhmdb)
+    if dataset == 'mpi3dhp':
+        score_mpi3dhp(runs, split)
     return runs
