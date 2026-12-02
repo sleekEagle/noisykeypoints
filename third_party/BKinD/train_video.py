@@ -77,6 +77,12 @@ def main_worker(gpu, ngpus_per_node, args):
                       n_scales=max(len(factors), 1), scale_sigma=sigma_kind,
                       target_only=bool(getattr(args, 'decoder_target_only', False)))  # noisykeypoints: Jakab baseline
 
+    # noisykeypoints: init_from = start from another run's weights (fine-tuning; fresh optimizer and log)
+    if getattr(args, 'init_from', None) and not args.resume:
+        ck = torch.load(args.init_from, map_location='cpu', weights_only=False)
+        model.load_state_dict({k[7:] if k.startswith('module.') else k: v for k, v in ck['state_dict'].items()})
+        print(f"=> initialised from {args.init_from} (epoch {ck.get('epoch')})", flush=True)
+
     if args.gpu is not None:
         torch.cuda.set_device(args.gpu)
         model = model.cuda(args.gpu)
@@ -91,6 +97,11 @@ def main_worker(gpu, ngpus_per_node, args):
         optimizer = torch.optim.SGD(model.parameters(), args.lr,
                                     momentum=args.momentum,
                                     weight_decay=args.weight_decay)
+        # noisykeypoints: blend tracker (needs `clip_frames` in the loader); see model/blend_tracker.py
+        args._blend = None
+        if getattr(args, 'blend_tracker', None):
+            from model.blend_tracker import BlendTracker
+            args._blend = BlendTracker(args.blend_tracker, f'cuda:{args.gpu or 0}', args.image_size)
 
     # noisykeypoints: mixed precision. GradScaler multiplies the loss before backward so small
     # float16 gradients don't round to zero; with amp off it does nothing.
@@ -219,6 +230,7 @@ def train(train_loader, model, loss_module, optimizer, epoch, args, scaler):
 
     end = time.time()
     part_meters = {}  # noisykeypoints: running averages of the warp loss parts
+    blend = getattr(args, '_blend', None)  # noisykeypoints: model/blend_tracker.py
 
     for i, images in enumerate(train_loader):
         # measure data loading time
@@ -265,6 +277,12 @@ def train(train_loader, model, loss_module, optimizer, epoch, args, scaler):
                     save_images(tr_inputs, vis, 0, args, epoch, motion=loss_module.last_weight)
             continue
 
+        # noisykeypoints: blend tracker (model/blend_tracker.py): B's keypoints = blend of detection and track
+        kp_hook = None
+        if blend is not None:
+            blend.prepare(images[-1].cuda(args.gpu, non_blocking=True))
+            kp_hook = blend.hook
+
         rot_im1, rot_im2,rot_im3  = images[4].cuda(args.gpu, non_blocking=True), \
                         images[5].cuda(args.gpu, non_blocking=True), \
                         images[6].cuda(args.gpu, non_blocking=True)
@@ -272,9 +290,10 @@ def train(train_loader, model, loss_module, optimizer, epoch, args, scaler):
         # noisykeypoints: networks run in float16 when args.amp; losses are float32 (compute_loss.py).
         with torch.autocast('cuda', dtype=torch.float16, enabled=args.amp):
             if epoch < args.curriculum:
-                output = model(inputs, tr_inputs)
+                output = model(inputs, tr_inputs, kp_hook=kp_hook)
             else:
-                output = model(inputs, tr_inputs, gmtr_x1 = rot_im1, gmtr_x2 = rot_im2, gmtr_x3 = rot_im3)
+                output = model(inputs, tr_inputs, gmtr_x1 = rot_im1, gmtr_x2 = rot_im2, gmtr_x3 = rot_im3,
+                               kp_hook=kp_hook)
         # noisykeypoints: with `input_frames` the inputs are stacks of k frames (current frame last);
         # the loss and the change target use the current frames only.
         inputs, tr_inputs = inputs[:, -3:], tr_inputs[:, -3:]
@@ -308,6 +327,8 @@ def train(train_loader, model, loss_module, optimizer, epoch, args, scaler):
             if getattr(args, 'track_loss', None):  # noisykeypoints: track agreement (loss/track_loss.py)
                 print(f'track_loss {loss_module.last_track_loss:.4f} (keypoints with tracks nearby '
                       f'{loss_module.last_track_share:.2f})', flush=True)
+            if blend is not None:  # noisykeypoints: mean blend weight of the detection, detection vs track (px)
+                print('blend ' + '  '.join(f'{k} {v:.3f}' for k, v in blend.stats.items()), flush=True)
             if getattr(args, 'fg_penalty', None):  # noisykeypoints: share of heatmap mass off the foreground
                 print(f'fg_penalty {loss_module.last_fg_penalty:.4f}', flush=True)
 

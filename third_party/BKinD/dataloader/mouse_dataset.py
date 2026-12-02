@@ -54,7 +54,7 @@ class MouseDataset(data.Dataset):
     def __init__(self, root, transform=None, target_transform=None,
                  loader=default_loader, image_size=[128, 128], rotation=True,
                  simplified=False, crop_box=True, noise=None, motion_mask=None, tracks=None, temporal=None,
-                 input_frames=None):
+                 input_frames=None, clip_frames=None):
 
         samples = generate_pair_images(root)
         self.noise = noise  # noisykeypoints: see dataloader/noise.py (None = clean)
@@ -89,6 +89,9 @@ class MouseDataset(data.Dataset):
         # training; before the video's start the earliest frame is repeated.
         self.input_frames = dict(input_frames) if input_frames and int(input_frames.get('k', 1)) > 1 else None
 
+        # noisykeypoints: clip_frames = dict(frames=<every-frame folder>, n=8) or None. Also returns the n frames
+        # A, A+1, ..., A+n-1 (grey uint8, (n, H, W), noised like A and B) as the last item, for the blend tracker.
+        self.clip_frames = dict(clip_frames) if clip_frames else None
         self.root = root
         self.loader = loader
 
@@ -170,6 +173,13 @@ class MouseDataset(data.Dataset):
             out = out + (self.tracks.get(os.path.basename(os.path.dirname(img_path0)), bgsub.frame_no(img_path0)),)
         if self.temporal is not None:  # noisykeypoints: last two items = k-frame means around A and B
             out = out + tuple(self._frame_mean(p, height, width) for p in (img_path0, img_path1))
+        if self.clip_frames is not None:
+            video, f = os.path.basename(os.path.dirname(img_path0)), bgsub.frame_no(img_path0)
+            paths = [os.path.join(self.clip_frames['frames'], video, f'image_{g:08d}.png')
+                     for g in range(f, f + int(self.clip_frames.get('n', 8)))]
+            ims = [torchvision.transforms.Resize((height, width))(self.loader(q)) for q in paths]
+            ims = apply_noise_pair(ims, self.noise, paths)
+            out = out + (torch.from_numpy(np.stack([np.asarray(im)[..., 0] for im in ims])),)
         return out
 
     def _context(self, path, height, width):

@@ -68,7 +68,8 @@ def load_dataloader(args):
                               image_size=[args.image_size, args.image_size],
                               loader=loader, noise=noise, motion_mask=motion_mask, tracks=tracks,
                               temporal=getattr(args, 'temporal', None),  # noisykeypoints: k-frame means
-                              input_frames=getattr(args, 'input_frames', None))  # noisykeypoints: frame stacks
+                              input_frames=getattr(args, 'input_frames', None),  # noisykeypoints: frame stacks
+                              clip_frames=getattr(args, 'clip_frames', None))  # noisykeypoints: blend tracker clips
 
         val_dataset = mouse.MouseDataset(valdir, transforms.Compose([
                               transforms.Resize(args.image_size),

@@ -149,7 +149,7 @@ class Model(nn.Module):
 
         return (u_x_list, u_y_list)
 
-    def forward(self, x, tr_x=None, gmtr_x1 = None, gmtr_x2 = None, gmtr_x3 = None):
+    def forward(self, x, tr_x=None, gmtr_x1 = None, gmtr_x2 = None, gmtr_x3 = None, kp_hook=None):
         
         x_res = self.encoder(x)
         
@@ -179,6 +179,10 @@ class Model(nn.Module):
         if tr_x is None:
             return (u_x, u_y), kpt_out[-1]
         self.last_heatmaps = (heatmap, tr_heatmap)  # noisykeypoints: softmax heatmaps of A and B (fg_penalty)
+        if kp_hook is not None:
+            # noisykeypoints: B's keypoints replaced (blend of B's detection and A's keypoints tracked to B;
+            # model/blend_tracker.py) before the decoder and the losses see them
+            tr_u_x, tr_u_y = kp_hook((u_x, u_y), (tr_u_x, tr_u_y), tr_confidence)
 
         tr_kpt_conds = []
         

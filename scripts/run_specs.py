@@ -153,6 +153,26 @@ def jakab(run):
     return dict(run, name=run['name'].replace('CalMS21_', 'CalMS21_jakab_', 1), overrides=overrides)
 
 
+def finetune(run, epochs=5, prefix='ft5', extra=None):
+    """Continue a finished run (e.g. a ct4 cell) for `epochs` more epochs from its weights (fresh optimizer,
+    rotation/separation on from the start): the control for blend(). finetune(coarse_target(bench('pg', 95, 1)))
+    -> CalMS21_ft5_ct4_pg_ssim95_s1, initialised from /workspace/runs/CalMS21_ct4_pg_ssim95_s1."""
+    overrides = dict(run.get('overrides', {}), init_from=f"/workspace/runs/{run['name']}/checkpoint.pth.tar",
+                     epochs=epochs, curriculum=0, **(extra or {}))
+    return dict(run, name=run['name'].replace('CalMS21_', f'CalMS21_{prefix}_', 1), overrides=overrides)
+
+
+def blend(run, tracker, epochs=5, power=1.0):
+    """Detect + track, blended (model/blend_tracker.py), fine-tuned from a finished run like finetune():
+    B's keypoints = confidence blend of B's detection and A's keypoints carried to B by our 8-frame tracker
+    (/workspace/trackers/<tracker>/tracker.pt). blend(coarse_target(bench('pg', 95, 1)), 'trkc8_ct4_pg95')
+    -> CalMS21_blend_ct4_pg_ssim95_s1."""
+    extra = dict(clip_frames=dict(frames='/root/data/CalMS21_allframes/train', n=8),
+                 blend_tracker=dict(tracker=f'/workspace/trackers/{tracker}/tracker.pt', power=power, gap=6),
+                 workers=16)
+    return finetune(run, epochs, 'blend', extra)
+
+
 def clean(seed):
     return dict(name=f'CalMS21_clean_s{seed}', seed=seed)
 
