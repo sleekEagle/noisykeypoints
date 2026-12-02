@@ -215,7 +215,7 @@ def main():
                 print(msg, file=log, flush=True)
                 t0 = time.time()
             if step % 2000 == 0 or step == a.steps:
-                save_sample(os.path.join(d, 'samples', f'step_{step:06d}.png'), x, out['keypoints'].float())
+                save_sample(os.path.join(d, 'samples', f'step_{step:06d}.png'), x.detach(), out['keypoints'].detach().float())
                 save()
             if step >= a.steps:
                 break
