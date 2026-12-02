@@ -144,8 +144,11 @@ class Decoder(nn.Module):
         return skeleton_heatmap
 
     def forward(self, input_dict: dict) -> dict:
-        # noisykeypoints: edge map at the image's own size (official code: always 128)
-        skeleton_heatmap = self.rasterize(input_dict['keypoints'], output_size=input_dict['damaged_img'].shape[-1])
+        # noisykeypoints: edge map drawn at 128 as in the official code, then resized to the image (CalMS21 is 256 px)
+        skeleton_heatmap = self.rasterize(input_dict['keypoints'])
+        size = input_dict['damaged_img'].shape[-1]
+        if skeleton_heatmap.shape[-1] != size:
+            skeleton_heatmap = F.interpolate(skeleton_heatmap, size=(size, size), mode='bilinear', align_corners=False)
 
         x = torch.cat([input_dict['damaged_img'] * self.alpha, skeleton_heatmap], dim=1)
 
