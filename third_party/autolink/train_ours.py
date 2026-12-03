@@ -124,6 +124,8 @@ def main():
     ap.add_argument('--lr', type=float, default=1e-4)
     ap.add_argument('--workers', type=int, default=12)
     ap.add_argument('--extract', action='store_true')
+    ap.add_argument('--extract-name', default='autolink_keypoints.npz',
+                    help='--extract: file in the run folder (e.g. autolink_keypoints_test.npz with --data .../test)')
     ap.add_argument('--stride', type=int, default=1, help='--extract: every n-th pair')
     a = ap.parse_args()
     dev = 'cuda'
@@ -156,9 +158,9 @@ def main():
         k = np.ascontiguousarray(np.concatenate(ks))
         vid = [os.path.basename(os.path.dirname(pa)) for pa, _ in pairs]
         fr = [int(os.path.basename(pa).split('_')[-1].split('.')[0]) for pa, _ in pairs]
-        np.savez_compressed(os.path.join(d, 'autolink_keypoints.npz'), kpts=k, videos=np.array(vid), frames=np.array(fr),
+        np.savez_compressed(os.path.join(d, a.extract_name), kpts=k, videos=np.array(vid), frames=np.array(fr),
                             epoch=int(ck['step']), method='autolink')
-        print(f'wrote {d}/autolink_keypoints.npz: {k.shape}', flush=True)
+        print(f'wrote {d}/{a.extract_name}: {k.shape}', flush=True)
         return
 
     torch.manual_seed(a.seed)

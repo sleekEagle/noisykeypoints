@@ -20,6 +20,11 @@ built by scripts/prepare_calms21_bkind.py), so the CalMS21 test set stays untouc
    that share is >= 0.5 (the by-eye count from the sample pictures, made objective).
 MARS keypoints come from a tracker (not human labels); say so wherever these numbers are used.
 
+Test mode (--test-data /root/data/CalMS21_bkind/test; the paper's main CalMS21 score): the network runs on the
+training frames and on the 10 no-cable test videos (mouse071-080; 081-089 have a head cable, unlike the training
+videos), the map is fit on all training frames and scored on the test frames (no cross-validation). Same noise as
+training (keyed by the test frame's own path). Writes <run>/eval_test[_<noise>]/ and <runs>/eval_test_summary.tsv.
+
 Writes <out>/metrics.{json,txt}, <out>/keypoints.npz, and appends one line to <summary>.
 
     python scripts/eval_calms21.py --run CalMS21_clean_s1 --runs /workspace/runs \\
@@ -161,6 +166,32 @@ def to_pix(p):
     return np.stack([(p[..., 0] + 1) / 2 * W, (p[..., 1] + 1) / 2 * H], -1)
 
 
+def load_set(data, stride):
+    """Frames of one folder (train or test) with their MARS keypoints: items, videos, gt_px (N, 2, 7, 2),
+    per-video median mouse length (N, 2), and Y (N, 14, 2) in [-1, 1]."""
+    items = list_frames(data, stride)
+    z = np.load(os.path.join(data, 'keypoints.npz'))
+    kp = {f'{v}/keypoints': z[f'{v}/keypoints'] for v in {v for v, *_ in items}}  # npz re-reads on every access
+    videos = np.array([v for v, *_ in items])
+    gt_px = np.stack([kp[f'{v}/keypoints'][f] for v, f, *_ in items]).transpose(0, 1, 3, 2)  # (N, 2, 7, 2)
+    # mouse length = median over the video of the nose-to-tail-base distance, per mouse
+    raw_len = np.linalg.norm(gt_px[:, :, 0] - gt_px[:, :, 6], axis=-1)  # (N, 2)
+    length = np.zeros_like(raw_len)
+    for v in set(videos):
+        sel = videos == v
+        length[sel] = np.median(raw_len[sel], axis=0)
+    return items, videos, gt_px, length, to_norm(gt_px).reshape(len(items), 14, 2)
+
+
+def fit_predict(Xtr, Ytr, Xte, bias=False):
+    """Fit Y = X A (no intercept unless bias) on train, predict test."""
+    Xtr, Xte = Xtr.reshape(len(Xtr), -1), Xte.reshape(len(Xte), -1)
+    if bias:
+        Xtr, Xte = (np.concatenate([x, np.ones((len(x), 1))], 1) for x in (Xtr, Xte))
+    A, *_ = np.linalg.lstsq(Xtr, Ytr.reshape(len(Ytr), -1), rcond=None)
+    return (Xte @ A).reshape(len(Xte), *Ytr.shape[1:])
+
+
 def cross_val(X, Y, videos, folds, bias=False):
     """Predict Y (N, P, 2) from X (N, K, 2), fold by video. bias=False: BKinD's regressor (no intercept)."""
     names = sorted(set(videos))
@@ -221,38 +252,43 @@ def main():
     ap.add_argument('--nkpts', type=int, default=10)
     ap.add_argument('--batch', type=int, default=64)
     ap.add_argument('--workers', type=int, default=8)
-    ap.add_argument('--keypoints', default=None, help='npz with kpts (N, K, 2) in [-1, 1], videos, frames: score these '
+    ap.add_argument('--keypoints', nargs='+', default=None, help='npz file(s) with kpts (N, K, 2) in [-1, 1], videos, frames: score these '
                     'instead of running the checkpoint (e.g. scripts/time_model.py output); needs one --run')
     ap.add_argument('--out', default=None, help='output folder (default <runs>/<run>/eval[_<noise>]); use with --keypoints')
     ap.add_argument('--summary', default=None, help='TSV to append one line per run (default <runs>/eval_summary.tsv)')
+    ap.add_argument('--test-data', default=None,
+                    help='test folder (e.g. /root/data/CalMS21_bkind/test, the 10 no-cable test videos 071-080): fit the '
+                         'map on all --data frames and score these frames instead of cross-validating; writes '
+                         '<run>/eval_test[_<noise>]/ and <runs>/eval_test_summary.tsv')
     a = ap.parse_args()
-    summary = a.summary or os.path.join(a.runs, 'eval_summary.tsv')
+    test = a.test_data is not None
+    summary = a.summary or os.path.join(a.runs, 'eval_test_summary.tsv' if test else 'eval_summary.tsv')
 
-    items = list_frames(a.data, a.stride)
-    z = np.load(os.path.join(a.data, 'keypoints.npz'))
-    kp = {f'{v}/keypoints': z[f'{v}/keypoints'] for v in {v for v, *_ in items}}  # npz re-reads on every access
-    videos = np.array([v for v, *_ in items])
-    gt_px = np.stack([kp[f'{v}/keypoints'][f] for v, f, *_ in items]).transpose(0, 1, 3, 2)  # (N, 2, 7, 2)
-    # mouse length = median over the video of the nose-to-tail-base distance, per mouse
-    raw_len = np.linalg.norm(gt_px[:, :, 0] - gt_px[:, :, 6], axis=-1)  # (N, 2)
-    length = np.zeros_like(raw_len)
-    for v in set(videos):
-        sel = videos == v
-        length[sel] = np.median(raw_len[sel], axis=0)
-    Y = to_norm(gt_px).reshape(len(items), 14, 2)
-    print(f'{len(items)} frames from {len(set(videos))} videos; median mouse length (px): '
-          f'black {np.median(length[:, 0]):.0f}, white {np.median(length[:, 1]):.0f}', flush=True)
+    tr = load_set(a.data, a.stride)
+    te = load_set(a.test_data, a.stride) if test else None
+    # scored set: the test frames (map fit on all train frames) or the train frames (cross-validated)
+    items, videos, gt_px, length, Y = te if test else tr
+    all_items = tr[0] + (te[0] if test else [])
+    print(f'{len(items)} scored frames from {len(set(videos))} videos ({"test" if test else "train, cross-validated"}); '
+          f'median mouse length (px): black {np.median(length[:, 0]):.0f}, white {np.median(length[:, 1]):.0f}',
+          flush=True)
 
-    floor = scores(to_pix(cross_val(np.zeros((len(Y), 1, 2)), Y, videos, a.folds, bias=True)
-                          ).reshape(gt_px.shape), gt_px, length)
+    def predict(X, bias=False):
+        """X for all_items -> predictions for the scored frames."""
+        if test:
+            return fit_predict(X[:len(tr[0])], tr[4], X[len(tr[0]):], bias)
+        return cross_val(X, Y, videos, a.folds, bias)
+
+    floor = scores(to_pix(predict(np.zeros((len(all_items), 1, 2)), bias=True)).reshape(gt_px.shape), gt_px, length)
     print(f"mean-pose floor: nerr black {floor['black']['nerr']:.3f} white {floor['white']['nerr']:.3f}", flush=True)
 
     for run, ev in [(run, ev) for run in a.run for ev in a.eval_noise]:
         cfg, cfg_path = run_config(run, a.runs)
         noise = (cfg or {}).get('noise') if ev == 'train' else eval_noise_spec(ev)
         tag = run if a.source == 'model' else f'sanity_{a.source}'
-        out = os.path.join(a.runs, run, 'eval' + ('' if ev == 'train' else f'_{ev}')) \
-            if a.source == 'model' else os.path.join(a.runs, 'eval_sanity', a.source)
+        name = ('eval_test' if test else 'eval') + ('' if ev == 'train' else f'_{ev}')
+        out = os.path.join(a.runs, run, name) if a.source == 'model' \
+            else os.path.join(a.runs, 'eval_sanity', a.source + ('_test' if test else ''))
         out = a.out or out
         os.makedirs(out, exist_ok=True)
         epoch, method, conf = None, a.source, None
@@ -261,29 +297,35 @@ def main():
                 print(f'WARNING: no config for {run}; scoring on clean frames', flush=True)
             print(f'== {run}: noise {noise} ({cfg_path})', flush=True)
         if a.source == 'model' and a.keypoints:
-            z = np.load(a.keypoints, allow_pickle=True)
+            zs = [np.load(p, allow_pickle=True) for p in a.keypoints]  # e.g. train + test files, merged
+            z = {k: np.concatenate([zz[k] for zz in zs]) for k in ('kpts', 'videos', 'frames') + (('conf',) if all('conf' in zz for zz in zs) else ())}
+            z.update({k: zs[0][k] for k in ('epoch', 'method') if k in zs[0]})
             look = {(str(v), int(f)): i for i, (v, f) in enumerate(zip(z['videos'], z['frames']))}
-            idx = [look[(v, f)] for v, f, *_ in items]
+            missing = [(v, f) for v, f, *_ in all_items if (v, f) not in look]
+            if missing:
+                raise RuntimeError(f'{len(missing)} frames not in {a.keypoints}, e.g. {missing[:2]}')
+            idx = [look[(v, f)] for v, f, *_ in all_items]
             X, conf = z['kpts'][idx], (z['conf'][idx] if 'conf' in z else None)
             epoch, method = (int(z['epoch']) if 'epoch' in z else None), str(z['method']) if 'method' in z else 'keypoints'
         elif a.source == 'model':
-            X, conf, epoch, method = extract(os.path.join(a.runs, run, 'checkpoint.pth.tar'), items, noise,
+            X, conf, epoch, method = extract(os.path.join(a.runs, run, 'checkpoint.pth.tar'), all_items, noise,
                                              a.nkpts, a.batch, a.workers, (cfg or {}).get('input_frames'))
         elif a.source == 'gt':
-            X = Y
+            X = np.concatenate([tr[4]] + ([te[4]] if test else []))
         else:
-            X = np.random.default_rng(0).uniform(-1, 1, (len(Y), a.nkpts, 2))
-        pred_px = to_pix(cross_val(X, Y, videos, a.folds)).reshape(gt_px.shape)
+            X = np.random.default_rng(0).uniform(-1, 1, (len(all_items), a.nkpts, 2))
+        pred_px = to_pix(predict(X)).reshape(gt_px.shape)
         res = scores(pred_px, gt_px, length)
-        share = on_mouse(to_pix(X), gt_px, length)
-        res.update(run=tag, method=method, epoch=epoch, noise=noise, eval_noise=ev,
-                   frames=len(items), stride=a.stride, folds=a.folds,
+        Xs = X[len(tr[0]):] if test else X  # keypoints of the scored frames
+        share = on_mouse(to_pix(Xs), gt_px, length)
+        res.update(run=tag, method=method, epoch=epoch, noise=noise, eval_noise=ev, split='test' if test else 'train_cv',
+                   frames=len(items), stride=a.stride, folds=None if test else a.folds,
                    floor_mean_pose={m: floor[m]['nerr'] for m in ('black', 'white', 'both')},
                    kpts_on_black=int((share[:, 0] >= 0.5).sum()), kpts_on_white=int((share[:, 1] >= 0.5).sum()),
                    on_mouse_share=share.tolist(),
-                   kpt_spread=float(np.std(to_pix(X), axis=0).mean()))  # ~0 = keypoints never move
+                   kpt_spread=float(np.std(to_pix(Xs), axis=0).mean()))  # ~0 = keypoints never move
         json.dump(res, open(os.path.join(out, 'metrics.json'), 'w'), indent=1)
-        line = (f"{tag}\tepoch {epoch}\teval {ev}\t"
+        line = (f"{tag}\tepoch {epoch}\teval {'test-' if test else ''}{ev}\t"
                 f"nerr black {res['black']['nerr']:.3f} white {res['white']['nerr']:.3f} both {res['both']['nerr']:.3f}\t"
                 f"PCK@0.2 black {res['black']['pck02']:.3f} white {res['white']['pck02']:.3f}\t"
                 f"on black {res['kpts_on_black']} white {res['kpts_on_white']}\t"
@@ -295,7 +337,8 @@ def main():
         print(line, flush=True)
         if a.source == 'model':
             np.savez_compressed(os.path.join(out, 'keypoints.npz'), kpts=X, conf=conf,
-                                videos=videos, frames=np.array([f for _, f, *_ in items]))
+                                videos=np.array([v for v, *_ in all_items]),
+                                frames=np.array([f for _, f, *_ in all_items]))
 
 
 if __name__ == '__main__':

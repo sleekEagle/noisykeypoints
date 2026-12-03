@@ -47,6 +47,8 @@ def main():
     ap.add_argument('--stride', type=int, default=7)
     ap.add_argument('--batch', type=int, default=64)
     ap.add_argument('--workers', type=int, default=6)
+    ap.add_argument('--out-name', default='fomm_keypoints.npz',
+                    help='file in the run folder (e.g. fomm_keypoints_test.npz with --data .../test)')
     a = ap.parse_args()
     d = os.path.join(a.runs, a.run)
     cfg = yaml.safe_load(open(os.path.join(d, 'calms21-256.yaml')))
@@ -64,7 +66,7 @@ def main():
         for x in dl:
             ks.append(kp(x.cuda())['value'].float().cpu().numpy())
     k = np.concatenate(ks)
-    out = os.path.join(d, 'fomm_keypoints.npz')
+    out = os.path.join(d, a.out_name)
     np.savez_compressed(out, kpts=k, videos=np.array([v for v, *_ in items]), frames=np.array([f for _, f, *_ in items]),
                         epoch=int(state['epoch']) + 1, method='fomm')
     print(f'wrote {out}: {k.shape} ({time.time() - t0:.0f} s)', flush=True)
