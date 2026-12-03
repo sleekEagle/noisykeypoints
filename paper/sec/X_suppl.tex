@@ -10,7 +10,12 @@
 \label{sec:supp_read}
 Our sensor noise uses a read noise of 0.6 electrons ($\sigma_r = 0.6/N$).
 Low-noise CMOS sensors now reach below 0.3 electrons~\cite{boukhayma2016noise}, but many cameras are noisier, so we check that this choice does not matter: we repeated the \calms calibration and the change-target measurement of \cref{sec:analysis} with 2 electrons (\cref{tab:supp_read}).
-The photon counts needed for each SSIM level change by about 1\%, and the contrast of \bkind's change target (mean target on the mice divided by mean target on the still floor, 150 pairs) is the same to the first decimal at every level, including on dark floor pixels (clean brightness below 0.15).
+The photon counts needed for each SSIM level change by about 1\%.
+For the second check, recall that \bkind learns from a \emph{change map} between the two frames of a pair, which should be bright where the mice moved and dark on the floor, which did not move.
+Noise that differs between the frames also lights up the floor.
+We measure how well the real change stands out as a \emph{contrast}: the average value of the change map on the mice (pixels within 10\,px of a MARS keypoint in either frame) divided by its average on the still floor (pixels more than 30\,px from all keypoints), over 150 training pairs.
+A high contrast means the mice stand out; a contrast near 1 means the change map is mostly noise.
+With 2 electrons the contrast is the same to the first decimal at every level, and so is the change map on dark floor pixels (clean brightness below 0.15), where read noise matters most.
 At our levels each pixel collects hundreds to thousands of photons, so photon noise (variance $xN$) dwarfs read noise (variance $0.36$ or $4$ electrons$^2$): for a mid-grey pixel at the strongest level ($N{=}880$) read noise is below 1\% of the total variance even at 2 electrons.
 
 \begin{table}[h]
