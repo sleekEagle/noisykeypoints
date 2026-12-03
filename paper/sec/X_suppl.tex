@@ -8,8 +8,8 @@
 
 \subsection{Read noise}
 \label{sec:supp_read}
-Our sensor noise uses a read noise of 0.6 electrons ($\sigma_r = 0.6/N$), at the low end of real camera sensors, which typically have about 1--3 electrons \TODO{cite}.
-To check that this choice does not matter, we repeated the \calms calibration and the change-target measurement of \cref{sec:analysis} with 2 electrons (\cref{tab:supp_read}).
+Our sensor noise uses a read noise of 0.6 electrons ($\sigma_r = 0.6/N$).
+Low-noise CMOS sensors now reach below 0.3 electrons~\cite{boukhayma2016noise}, but many cameras are noisier, so we check that this choice does not matter: we repeated the \calms calibration and the change-target measurement of \cref{sec:analysis} with 2 electrons (\cref{tab:supp_read}).
 The photon counts needed for each SSIM level change by about 1\%, and the contrast of \bkind's change target (mean target on the mice divided by mean target on the still floor, 150 pairs) is the same to the first decimal at every level, including on dark floor pixels (clean brightness below 0.15).
 At our levels each pixel collects hundreds to thousands of photons, so photon noise (variance $xN$) dwarfs read noise (variance $0.36$ or $4$ electrons$^2$): for a mid-grey pixel at the strongest level ($N{=}880$) read noise is below 1\% of the total variance even at 2 electrons.
 
