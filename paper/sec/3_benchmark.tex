@@ -1,17 +1,109 @@
 \section{Benchmark}
 \label{sec:benchmark}
 
+Our benchmark asks one question: how much image damage can an unsupervised keypoint method take before its keypoints stop following the moving structures?
+It covers three domains (animals, humans, the heart), four kinds of synthetic damage at matched strength, a control that separates the \emph{amount} of damage from \emph{how it changes over time}, and one dataset with real sensor noise.
+All videos come from fixed cameras, the setting these methods are designed for~\cite{sun2022bkind}.
+
 \subsection{Datasets}
-\TODO{\calms~\cite{sun2021calms21} (top view, two mice, MARS keypoints~\cite{segalin2021mars}; 10 no-cable videos as \bkind);
-\mpi~\cite{mehta2017monocular,mehta2017vnect} (fixed studio cameras; pairs $t$, $t{+}0.4$\,s; crops from 17 joints; train S1--S6, test S7--S8);
-\echonet~\cite{ouyang2020echonet} (10{,}030 videos at 112\,px, real speckle; apex + annulus landmarks and LV outline from the ED/ES tracings).}
+\label{sec:datasets}
+
+\paragraph{\calms (animals).}
+\calms~\cite{sun2021calms21} shows two mice (a black resident and a white intruder) filmed from above in a fixed arena at ${\sim}30$\,fps.
+As in \bkind~\cite{sun2022bkind}, we train on the 10 Task~1 training videos without a head cable, resize frames to $256{\times}256$, and pair frame $t$ with $t{+}6$ (${\sim}0.2$\,s).
+Reference keypoints are the 7 points per mouse (nose, ears, neck, hips, tail base) given by the MARS tracker~\cite{segalin2021mars}; they are tracker output, not human labels, so they carry their own noise.
+The released frames are stored as grey JPEG images, so our ``clean'' frames already contain mild compression.
+\TODO{Decide: score on the official test videos as well as the training videos (currently cross-validated over training videos, see \cref{sec:metrics}).}
+
+\paragraph{\mpi (humans).}
+\mpi~\cite{mehta2017monocular,mehta2017vnect} films single actors in a studio with fixed cameras.
+We use the 8 standard cameras of the training subjects and follow \bkind's protocol for Human3.6M: frames are cropped around the person (box of the 17 joints, squared, enlarged by 30\%), resized to $128{\times}128$, and paired with the frame $0.4$\,s later, cropped with the same box.
+We train on subjects S1--S6 (78{,}168 pairs) and test on S7--S8.
+Because the crop is taken from the ground-truth joints, the person is always centred; this makes the task easier than detection in full frames, and we report a mean-pose floor to show how much.
+
+\paragraph{\echonet (real noise).}
+\echonet~\cite{ouyang2020echonet} contains 10{,}030 apical four-chamber ultrasound videos at $112{\times}112$ pixels, with expert tracings of the left ventricle (LV) at end-diastole (ED) and end-systole (ES).
+Ultrasound images are covered in speckle, a strong multiplicative noise that changes from frame to frame, so this dataset tests the failure mode under \emph{real} noise.
+We blank everything outside the imaging sector (which removes text and markers), resize to $128{\times}128$, and pair frame $t$ with $t{+}0.1$\,s.
+From each tracing we derive three landmarks (the apex and the two corners of the mitral annulus) and a 40-point LV outline.
+We use the official split (7{,}460 / 1{,}288 / 1{,}276 usable videos for train / val / test) and leave out 33 videos whose sector could not be found reliably.
+We add no synthetic noise to echo.
 
 \subsection{Noise}
-\TODO{Four types: Poisson--Gaussian sensor noise, multiplicative speckle, motion blur, H.264 (pair encoded as I + P frame).
-Levels matched on SSIM 0.99 / 0.98 / 0.95 / 0.90 on 200 calibration frames; noise added after resizing to the network input; deterministic per-frame seeds; frozen-noise control (same pattern in every frame). Low light reduces to sensor noise (supplement). No synthetic noise on echo.}
+\label{sec:noise}
+
+We corrupt only the frames, never the labels, with four kinds of damage.
+Each is applied \emph{after} the frame is resized to the network's input size, so noise strength is defined at the resolution the network sees.
+Pixel values $x\in[0,1]$:
+\begin{itemize}
+\item \textbf{Sensor noise} (Poisson--Gaussian~\cite{foi2008practical}): $y = \mathrm{Poisson}(x\,N)/N + \mathcal{N}(0,\sigma_r^2)$, where $N$ is the number of photons a white pixel collects and $\sigma_r = 0.6/N$ (0.6 electrons of read noise).
+\item \textbf{Speckle}: $y = x\,G$ with $G\sim\mathrm{Gamma}(L, 1/L)$ per pixel (mean 1, variance $1/L$), as in coherent imaging; fewer ``looks'' $L$ means stronger speckle.
+\item \textbf{Motion blur}: convolution with a straight line of length $\ell$ pixels (sub-pixel lengths allowed) in a direction drawn at random for every frame.
+\item \textbf{H.264 compression}: the two frames of a training pair are encoded as one clip by \texttt{libx264} at a constant quantiser $q$ (first frame intra-coded, second predicted from it; no B-frames), then decoded.
+\end{itemize}
+Results are rounded to 8 bits and never stored in a lossy format.
+Noise is random but repeatable: each frame's random generator is seeded from (seed, video, frame number), so a frame looks the same in every epoch, while the two frames of a pair receive independent noise.
+
+\paragraph{Matched strength.}
+Different damage types are not comparable in their own units, so we match them on SSIM~\cite{wang2004ssim} to the clean frame.
+For each type we sweep its parameter on 200 training frames per dataset and choose the setting whose mean SSIM is closest to 0.99, 0.98, 0.95 and 0.90 (\cref{tab:noise_levels}).
+These levels are mild: at SSIM 0.95 the noise is hard to see at a glance.
+We chose them after a first sweep at SSIM 0.8--0.2 showed that every grain-type setting already gave the same total failure (supplement).
+Because the datasets differ in content and resolution, the same parameter gives different SSIM on each, so we calibrate separately for \calms and \mpi.
+We leave out low light: at these mild levels it is either sensor noise with gain (the same model) or plain dimming without it (supplement).
+
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+ & & \multicolumn{4}{c}{Target SSIM} \\
+\cmidrule(l){3-6}
+Type & Dataset & 0.99 & 0.98 & 0.95 & 0.90 \\
+\midrule
+Sensor ($N$ photons) & \calms & 10000 & 5000 & 1900 & 880 \\
+                     & \mpi   & 6360 & 2800 & 1010 & 458 \\
+Speckle ($L$ looks)  & \calms & 3600 & 1750 & 650 & 300 \\
+                     & \mpi   & 1580 & 697 & 247 & 108 \\
+Blur ($\ell$ px)     & \calms & 0.86 & 1.27 & 2.10 & 3.18 \\
+                     & \mpi   & 1.48 & 2.18 & 3.76 & 6.04 \\
+H.264 ($q$)          & \calms & 18 & 23 & 29 & 34 \\
+                     & \mpi   & 15 & 22 & 30 & 37 \\
+\bottomrule
+\end{tabular}
+\caption{\textbf{Noise settings matched on SSIM.} Measured SSIM is within 0.005 of the target in every cell. \calms frames are $256^2$ grey, \mpi crops $128^2$ colour (SSIM on luminance).}
+\label{tab:noise_levels}
+\end{table}
+
+\paragraph{Frozen-noise control.}
+To separate the \emph{amount} of damage from the fact that it \emph{changes between frames}, we also train with frozen noise: the generator is seeded from (seed, video) only, so every frame of a video receives the same noise pattern (for blur, the same direction).
+For Poisson noise we draw by inverse CDF with one uniform number per pixel, so that pixels with equal clean values get exactly equal noise in every frame.
 
 \subsection{Metrics and protocol}
-\TODO{Linear regression without bias from discovered to annotated keypoints; error normalised by body length (\calms, per mouse), crop size (\mpi), LV length (echo); PCK; contour distance; jitter (mean acceleration); EF probe. Mean-pose floors. No tuning on test sets. Mean $\pm$ std over 3 seeds; per-seed failure counts.}
+\label{sec:metrics}
+
+Discovered keypoints have no names, so, following~\cite{jakab2018unsupervised,sun2022bkind}, we fit a linear map \emph{without bias} from the $K$ discovered keypoints to the annotated ones and report the error of the mapped points.
+A collapsed model whose keypoints stay put scores like the \emph{mean-pose floor}, the error of predicting the average pose in every frame; we report this floor for every dataset.
+\begin{itemize}
+\item \textbf{\calms}: the map is fit by cross-validation over videos (5 folds of 2 videos). Error is normalised by each mouse's body length (median nose-to-tail-base distance in that video), reported separately for the black and the white mouse (\nerr), since a method can follow one and lose the other. Floor: 1.45 / 1.90.
+\item \textbf{\mpi}: fit on S1--S6, tested on S7--S8; mean joint error in pixels and as a percentage of the 128-pixel crop, and PCK at 5\% and 10\% of the crop. Floor: 14.45\,px (11.3\%).
+\item \textbf{\echonet}: fit on 1{,}500 fixed training videos, tested on val (development) and test (final numbers only). Landmark error is normalised by LV length (apex to annulus midpoint); we also report PCK@0.1, the mean distance between predicted and traced outlines, and an ejection-fraction (EF) probe: ridge regression from the keypoints at the traced ED and ES frames to EF. Floors: 0.192, 5.27\,px, and 9.11 EF points.
+\item \textbf{Jitter} (all datasets): mean magnitude of the keypoints' frame-to-frame acceleration, which measures temporal shake independently of accuracy. \TODO{Add to \calms and \mpi tables.}
+\end{itemize}
+We never tune settings on test data.
+Main tables report mean $\pm$ standard deviation over 3 training seeds for \bkind and our fix; near the failure point single seeds can succeed or fail, so we also report how many seeds failed (\nerr above half the floor).
+\TODO{Check the failure threshold against the per-seed numbers.}
 
 \subsection{Methods}
-\TODO{\bkind~\cite{sun2022bkind}, \fomm~\cite{siarohin2019first}, Jakab~\cite{jakab2018unsupervised} (re-implemented in \bkind's code), AutoLink~\cite{he2022autolink}; training settings.}
+\label{sec:methods}
+
+We compare four families of unsupervised keypoint methods, all with $K{=}10$ keypoints:
+\begin{itemize}
+\item \textbf{\bkind}~\cite{sun2022bkind}: reconstructs a \emph{change map} between the two frames (one minus the contrast-structure part of SSIM between the two frames) from frame A's appearance and both frames' keypoints, scored with a perceptual (VGG) loss, plus rotation equivariance and keypoint separation losses.
+\item \textbf{Jakab \etal}~\cite{jakab2018unsupervised}: redraws frame B itself from A's appearance and B's keypoints (our re-implementation inside \bkind's code, same networks).
+\item \textbf{\fomm}~\cite{siarohin2019first}: predicts frame B by \emph{warping} frame A with motions attached to the keypoints, trained with a perceptual loss and equivariance (official code).
+\item \textbf{AutoLink}~\cite{he2022autolink}: learns keypoints and the links between them from \emph{single} images, by reconstructing a masked image from an edge map drawn between keypoints (official code). It uses no frame pairs, so it is our contrast case.
+\end{itemize}
+Each method keeps its published settings (\bkind on \calms: 15 epochs, batch 5; on \mpi and \echonet: 30 epochs, batch 32), and is trained and tested on the same corrupted data.
+\TODO{FOMM and AutoLink settings in the supplement; training cost per run.}
