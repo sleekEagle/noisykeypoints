@@ -1,0 +1,18 @@
+\section{When do methods fail?}
+\label{sec:results}
+
+\TODO{Main \calms grid (Table~\ref{tab:calms}) and \mpi grid; error vs.\ SSIM curves per type.}
+\begin{itemize}
+\item Grain (sensor, speckle): sharp cliff between SSIM 0.99 and 0.98; at the floor by 0.95.
+\item Blur and H.264: like clean at 0.98 (H.264 even at 0.95); blur degrades by 0.90.
+\item Near the edge, runs are seed coin flips, and per mouse (one mouse kept, the other lost).
+\item \fomm: weak clean, unchanged under grain. Jakab: collapses even clean. AutoLink: \TODO{}.
+\end{itemize}
+
+\begin{table*}[t]
+\centering
+\small
+\TODO{\calms main grid: rows \bkind, \ours, + tracker, \fomm, AutoLink, Jakab; columns clean + 4 types $\times$ 4 SSIM levels; \nerr black / white, mean $\pm$ std.}
+\caption{\calms results. \TODO{}}
+\label{tab:calms}
+\end{table*}

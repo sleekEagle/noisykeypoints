@@ -1,0 +1,7 @@
+\section{Simple fixes}
+\label{sec:fix}
+
+\paragraph{Coarse change target (\cfour).} \TODO{\bkind's target on frames averaged down $4\times$; contrast at sensor 0.95 rises from 3.2 to 17.}
+\paragraph{Foreground penalty (\fgp).} \TODO{Heatmap mass outside a background-subtraction foreground, weight 0.1; keeps keypoints on both mice; rescues plain \bkind at sensor 0.95.}
+\paragraph{Test-time tracking.} \TODO{CoTracker3 soft blend weighted by detection confidence; jitter down ${\sim}4\times$, accuracy unchanged.}
+\paragraph{Ablations and negative results.} \TODO{\cfour only / \fgp only / both; multi-scale, multi-frame, tracker targets, feature targets (supplement).}

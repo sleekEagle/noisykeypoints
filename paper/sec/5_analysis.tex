@@ -1,0 +1,11 @@
+\section{Why does changing noise break frame-pair methods?}
+\label{sec:analysis}
+
+\TODO{}
+\begin{itemize}
+\item Frozen-noise control: sensor L2/L4, speckle, blur, low light frozen across frames all train fine; per-frame versions collapse.
+\item Change-target contrast (mouse vs.\ still floor): clean 28, sensor 0.98 6.2, sensor 0.95 3.2; blur 11, H.264 46, frozen 29. Fake change is largest on flat regions.
+\item Raising the SSIM constant cuts fake change but halves the real signal.
+\item Masking the loss to the foreground does not help; the noise inside the target is enough.
+\item Methods without a change-map target (\fomm) do not show the cliff.
+\end{itemize}

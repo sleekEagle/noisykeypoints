@@ -1,0 +1,13 @@
+\section{Introduction}
+\label{sec:intro}
+
+\TODO{Write after Sections 3--6.}
+\begin{itemize}
+\item Unsupervised keypoints from video: useful where labels are costly (animal behaviour, medical video).
+\item They are developed on clean, fixed-camera lab video; real video is noisy (cheap/low-light cameras, ultrasound speckle).
+\item Finding: \bkind collapses at SSIM 0.98--0.95 under grain; blur and H.264 at the same SSIM do not hurt; SSIM does not predict failure.
+\item Cause: noise that differs between frames A and B fills the change target with fake motion; frozen noise is harmless.
+\item Method families behave differently: warping (\fomm) resists grain but is weak clean; image redrawing (Jakab) fails even clean.
+\item Two simple changes (\cfour, \fgp) restore near-clean accuracy; a test-time tracker cuts jitter.
+\item Contributions list (benchmark, analysis, comparison, fix).
+\end{itemize}

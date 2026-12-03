@@ -1,0 +1,45 @@
+% ICCV 2027 submission. Template: cvpr-org/author-kit (commit 7f4a6a1, CVPR 2027 kit; ICCV uses the same kit).
+% Swap in the official ICCV 2027 kit when it is released.
+
+\documentclass[10pt,twocolumn,letterpaper]{article}
+
+%%%%%%%%% PAPER TYPE
+% \usepackage{cvpr}              % camera-ready
+\usepackage[review]{cvpr}      % review (anonymous, line numbers)
+% \usepackage[pagenumbers]{cvpr} % arXiv
+
+\input{preamble}
+\input{macros}
+
+\definecolor{cvprblue}{rgb}{0.21,0.49,0.74}
+\usepackage[pagebackref,breaklinks,colorlinks,allcolors=cvprblue]{hyperref}
+
+\def\confName{ICCV}
+\def\confYear{2027}
+
+\title{Changing Noise Breaks Unsupervised Keypoints:\\A Benchmark and Analysis of Frame-Pair Keypoint Discovery}
+
+\author{Anonymous}
+
+\begin{document}
+\maketitle
+\input{fig/teaser}
+\input{sec/0_abstract}
+\input{sec/1_intro}
+\input{sec/2_related}
+\input{sec/3_benchmark}
+\input{sec/4_results}
+\input{sec/5_analysis}
+\input{sec/6_fix}
+\input{sec/7_echo}
+\input{sec/8_conclusion}
+{
+    \small
+    \bibliographystyle{ieeenat_fullname}
+    \bibliography{refs}
+}
+
+% Remove before submission if the supplement is uploaded separately.
+\input{sec/X_suppl}
+
+\end{document}

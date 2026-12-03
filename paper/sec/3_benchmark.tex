@@ -1,0 +1,17 @@
+\section{Benchmark}
+\label{sec:benchmark}
+
+\subsection{Datasets}
+\TODO{\calms~\cite{sun2021calms21} (top view, two mice, MARS keypoints~\cite{segalin2021mars}; 10 no-cable videos as \bkind);
+\mpi~\cite{mehta2017monocular,mehta2017vnect} (fixed studio cameras; pairs $t$, $t{+}0.4$\,s; crops from 17 joints; train S1--S6, test S7--S8);
+\echonet~\cite{ouyang2020echonet} (10{,}030 videos at 112\,px, real speckle; apex + annulus landmarks and LV outline from the ED/ES tracings).}
+
+\subsection{Noise}
+\TODO{Four types: Poisson--Gaussian sensor noise, multiplicative speckle, motion blur, H.264 (pair encoded as I + P frame).
+Levels matched on SSIM 0.99 / 0.98 / 0.95 / 0.90 on 200 calibration frames; noise added after resizing to the network input; deterministic per-frame seeds; frozen-noise control (same pattern in every frame). Low light reduces to sensor noise (supplement). No synthetic noise on echo.}
+
+\subsection{Metrics and protocol}
+\TODO{Linear regression without bias from discovered to annotated keypoints; error normalised by body length (\calms, per mouse), crop size (\mpi), LV length (echo); PCK; contour distance; jitter (mean acceleration); EF probe. Mean-pose floors. No tuning on test sets. Mean $\pm$ std over 3 seeds; per-seed failure counts.}
+
+\subsection{Methods}
+\TODO{\bkind~\cite{sun2022bkind}, \fomm~\cite{siarohin2019first}, Jakab~\cite{jakab2018unsupervised} (re-implemented in \bkind's code), AutoLink~\cite{he2022autolink}; training settings.}
