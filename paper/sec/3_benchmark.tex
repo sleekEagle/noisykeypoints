@@ -78,7 +78,9 @@ H.264 ($q$)          & \calms & 18 & 23 & 29 & 34 \\
 
 \paragraph{Frozen-noise control.}
 To separate the \emph{amount} of damage from the fact that it \emph{changes between frames}, we also train with frozen noise: the generator is seeded from (seed, video) only, so every frame of a video receives the same noise pattern (for blur, the same direction).
-For Poisson noise we draw by inverse CDF with one uniform number per pixel, so that pixels with equal clean values get exactly equal noise in every frame.
+Frozen noise must leave every still pixel with exactly the same value in every frame, so that only moving pixels differ.
+This needs care for Poisson noise: standard samplers use a varying number of random numbers per pixel, so a change in one pixel shifts the random numbers used for all later pixels.
+We instead draw one uniform random number per pixel position, the same in every frame, and turn it into a Poisson count through the inverse cumulative distribution; a pixel whose clean value did not change then gets the same count.
 
 \subsection{Metrics and protocol}
 \label{sec:metrics}
