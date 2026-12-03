@@ -6,6 +6,41 @@
 \label{sec:supp_noise}
 \TODO{SSIM curves per type; H.264 settings.}
 
+\subsection{Why the benchmark levels are mild}
+\label{sec:supp_strong}
+We first calibrated stronger levels, SSIM 0.8, 0.6, 0.4 and 0.2, a range common in corruption benchmarks~\cite{hendrycks2019benchmarking}.
+\cref{tab:supp_strong} shows \bkind on \calms at these levels (one seed).
+Every setting with grain, \ie sensor noise, speckle and low light, already fails completely at SSIM 0.6: the error is at the mean-pose floor, the score of keypoints that do not move at all.
+Blur fails too.
+H.264 is the only type that still partly works.
+Since the strongest levels all give the same answer, they cannot show \emph{where} a method starts to fail.
+We therefore moved the levels to SSIM 0.99, 0.98, 0.95 and 0.90, which bracket the point where \bkind breaks (\cref{sec:results}).
+H.264 and blur cannot go below SSIM ${\approx}0.5$ at any setting, because they keep the coarse image, so they only had the levels 0.8 and 0.6.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}llcc@{}}
+\toprule
+Type & Setting & SSIM & \nerr black / white \\
+\midrule
+Clean & -- & 1 & 0.069 / 0.102 \\
+\midrule
+Sensor & $N{=}130$ & 0.6 & 1.460 / 1.870 \\
+Sensor & $N{=}51$ & 0.4 & 1.542 / 1.814 \\
+Sensor & $N{=}20$ & ${\approx}0.23$ & 1.366 / 1.757 \\
+Speckle & $L{=}44$ & 0.6 & 1.733 / 2.146 \\
+Low light & $b{=}0.45$ & 0.6 & 1.660 / 1.734 \\
+Blur & $\ell{=}12$\,px & 0.6 & 1.350 / 1.912 \\
+H.264 & $q{=}46$ & 0.6 & 0.325 / 0.373 \\
+\midrule
+Mean-pose floor & & & 1.45 / 1.90 \\
+\bottomrule
+\end{tabular}
+\caption{\textbf{\bkind on \calms at strong noise} (one seed). Error is normalised by mouse length; the floor is what keypoints that never move score. At SSIM 0.6 every type except H.264 is at the floor.}
+\label{tab:supp_strong}
+\end{table}
+
 \subsection{Low light}
 \label{sec:supp_lowlight}
 A dark scene gives the sensor fewer photons.

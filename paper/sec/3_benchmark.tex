@@ -48,7 +48,7 @@ Noise is random but repeatable: each frame's random generator is seeded from (se
 Different damage types are not comparable in their own units, so we match them on SSIM~\cite{wang2004ssim} to the clean frame.
 For each type we sweep its parameter on 200 training frames per dataset and choose the setting whose mean SSIM is closest to 0.99, 0.98, 0.95 and 0.90 (\cref{tab:noise_levels}).
 These levels are mild: at SSIM 0.95 the noise is hard to see at a glance.
-We chose them after a first sweep at SSIM 0.8--0.2 showed that every grain-type setting already gave the same total failure (supplement).
+We chose them after a first sweep at SSIM 0.8--0.2 showed that every grain-type setting already gave the same total failure (\cref{sec:supp_strong}).
 Because the datasets differ in content and resolution, the same parameter gives different SSIM on each, so we calibrate separately for \calms and \mpi.
 We leave out low light: at these mild levels it is either sensor noise with gain (the same model) or plain dimming without it (\cref{sec:supp_lowlight}).
 
