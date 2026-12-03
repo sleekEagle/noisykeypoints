@@ -3,7 +3,36 @@
 \maketitlesupplementary
 
 \section{Noise calibration details}
+\label{sec:supp_noise}
 \TODO{SSIM curves per type; low light; H.264 settings.}
+
+\subsection{Read noise}
+\label{sec:supp_read}
+Our sensor noise uses a read noise of 0.6 electrons ($\sigma_r = 0.6/N$), at the low end of real camera sensors, which typically have about 1--3 electrons \TODO{cite}.
+To check that this choice does not matter, we repeated the \calms calibration and the change-target measurement of \cref{sec:analysis} with 2 electrons (\cref{tab:supp_read}).
+The photon counts needed for each SSIM level change by about 1\%, and the contrast of \bkind's change target (mean target on the mice divided by mean target on the still floor, 150 pairs) is the same to the first decimal at every level, including on dark floor pixels (clean brightness below 0.15).
+At our levels each pixel collects hundreds to thousands of photons, so photon noise (variance $xN$) dwarfs read noise (variance $0.36$ or $4$ electrons$^2$): for a mid-grey pixel at the strongest level ($N{=}880$) read noise is below 1\% of the total variance even at 2 electrons.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Photons $N$} & \multicolumn{2}{c}{Target contrast} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+SSIM & 0.6\,e$^-$ & 2\,e$^-$ & 0.6\,e$^-$ & 2\,e$^-$ \\
+\midrule
+0.99 & 10443 & 10457 & -- & -- \\
+0.98 & 5010 & 5023 & 6.2 & 6.2 \\
+0.95 & 1896 & 1908 & 3.2 & 3.2 \\
+0.90 & 874 & 887 & 2.0 & 2.0 \\
+\midrule
+clean & & & \multicolumn{2}{c}{28.4} \\
+\bottomrule
+\end{tabular}
+\caption{\textbf{Read noise does not matter at the benchmark levels} (\calms, $256^2$). Photon counts that give each SSIM, and the mice/still-floor contrast of \bkind's change target, for read noise 0.6 and 2 electrons. Contrast at SSIM 0.99 was not measured.}
+\label{tab:supp_read}
+\end{table}
 
 \section{Negative results}
 \TODO{Warping method (steps 1--1d), multi-scale targets, multi-frame input, time model, SAM masks, feature targets.}

@@ -36,7 +36,7 @@ We corrupt only the frames, never the labels, with four kinds of damage.
 Each is applied \emph{after} the frame is resized to the network's input size, so noise strength is defined at the resolution the network sees.
 Below, $x\in[0,1]$ is the brightness of a clean pixel (0 black, 1 white) and $y$ the corrupted value:
 \begin{itemize}
-\item \textbf{Sensor noise} (Poisson--Gaussian~\cite{foi2008practical}): $y = n/N + \varepsilon$, with photon count $n\sim\mathrm{Poisson}(x\,N)$ and read noise $\varepsilon\sim\mathcal{N}(0,\sigma_r^2)$, where $N$ is the expected number of photons a white pixel collects and $\sigma_r = 0.6/N$ (0.6 electrons).
+\item \textbf{Sensor noise} (Poisson--Gaussian~\cite{foi2008practical}): $y = n/N + \varepsilon$, with photon count $n\sim\mathrm{Poisson}(x\,N)$ and read noise $\varepsilon\sim\mathcal{N}(0,\sigma_r^2)$, where $N$ is the expected number of photons a white pixel collects and $\sigma_r = 0.6/N$ (0.6 electrons; a more typical 2 electrons changes nothing, \cref{sec:supp_read}).
 \item \textbf{Speckle}: $y = x\,g$ with $g\sim\mathrm{Gamma}(L, 1/L)$ drawn per pixel (mean 1, variance $1/L$), as in coherent imaging; fewer ``looks'' $L$ means stronger speckle.
 \item \textbf{Motion blur}: convolution with a straight line of length $\ell$ pixels (sub-pixel lengths allowed) in a direction drawn at random for every frame.
 \item \textbf{H.264 compression}: the two frames of a training pair are encoded as one clip by \texttt{libx264} at a constant quantiser $q$ (first frame intra-coded, second predicted from it; no B-frames), then decoded.
