@@ -183,6 +183,22 @@ def load_set(data, stride):
     return items, videos, gt_px, length, to_norm(gt_px).reshape(len(items), 14, 2)
 
 
+def reusable_train(folder, items):
+    """(kpts, conf, epoch) for `items` from an earlier cross-validated scoring in `folder`, or None."""
+    p, m = os.path.join(folder, 'keypoints.npz'), os.path.join(folder, 'metrics.json')
+    if not (os.path.exists(p) and os.path.exists(m)):
+        return None
+    z, meta = np.load(p, allow_pickle=True), json.load(open(m))
+    if meta.get('split', 'train_cv') != 'train_cv' or meta.get('epoch') is None:
+        return None
+    look = {(str(v), int(f)): i for i, (v, f) in enumerate(zip(z['videos'], z['frames']))}
+    if any((v, f) not in look for v, f, *_ in items):
+        return None
+    idx = [look[(v, f)] for v, f, *_ in items]
+    conf = z['conf'][idx] if 'conf' in z and z['conf'].ndim == 2 else None
+    return z['kpts'][idx], conf, meta['epoch']
+
+
 def fit_predict(Xtr, Ytr, Xte, bias=False):
     """Fit Y = X A (no intercept unless bias) on train, predict test."""
     Xtr, Xte = Xtr.reshape(len(Xtr), -1), Xte.reshape(len(Xte), -1)
@@ -308,8 +324,21 @@ def main():
             X, conf = z['kpts'][idx], (z['conf'][idx] if 'conf' in z else None)
             epoch, method = (int(z['epoch']) if 'epoch' in z else None), str(z['method']) if 'method' in z else 'keypoints'
         elif a.source == 'model':
-            X, conf, epoch, method = extract(os.path.join(a.runs, run, 'checkpoint.pth.tar'), all_items, noise,
-                                             a.nkpts, a.batch, a.workers, (cfg or {}).get('input_frames'))
+            ck = os.path.join(a.runs, run, 'checkpoint.pth.tar')
+            inf = (cfg or {}).get('input_frames')
+            old = reusable_train(os.path.join(a.runs, run, 'eval' + ('' if ev == 'train' else f'_{ev}')), tr[0]) \
+                if test else None
+            if old is not None:  # train keypoints from the cross-validated scoring; run the network on test only
+                Xte, cte, epoch, method = extract(ck, te[0], noise, a.nkpts, a.batch, a.workers, inf)
+                if old[2] == epoch:
+                    print(f'reusing train keypoints (epoch {epoch}) from the earlier scoring', flush=True)
+                    X, conf = np.concatenate([old[0], Xte]), (None if old[1] is None else np.concatenate([old[1], cte]))
+                else:
+                    print(f'earlier scoring is from epoch {old[2]}, checkpoint is {epoch}: re-running train', flush=True)
+                    Xtr, ctr, *_ = extract(ck, tr[0], noise, a.nkpts, a.batch, a.workers, inf)
+                    X, conf = np.concatenate([Xtr, Xte]), np.concatenate([ctr, cte])
+            else:
+                X, conf, epoch, method = extract(ck, all_items, noise, a.nkpts, a.batch, a.workers, inf)
         elif a.source == 'gt':
             X = np.concatenate([tr[4]] + ([te[4]] if test else []))
         else:
