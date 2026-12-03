@@ -50,7 +50,7 @@ For each type we sweep its parameter on 200 training frames per dataset and choo
 These levels are mild: at SSIM 0.95 the noise is hard to see at a glance.
 We chose them after a first sweep at SSIM 0.8--0.2 showed that every grain-type setting already gave the same total failure (supplement).
 Because the datasets differ in content and resolution, the same parameter gives different SSIM on each, so we calibrate separately for \calms and \mpi.
-We leave out low light: at these mild levels it is either sensor noise with gain (the same model) or plain dimming without it (supplement).
+We leave out low light: at these mild levels it is either sensor noise with gain (the same model) or plain dimming without it (\cref{sec:supp_lowlight}).
 
 \begin{table}[t]
 \centering

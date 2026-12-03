@@ -4,7 +4,22 @@
 
 \section{Noise calibration details}
 \label{sec:supp_noise}
-\TODO{SSIM curves per type; low light; H.264 settings.}
+\TODO{SSIM curves per type; H.264 settings.}
+
+\subsection{Low light}
+\label{sec:supp_lowlight}
+A dark scene gives the sensor fewer photons.
+We modelled this as a scene dimmed by a factor $b<1$ and captured by a good sensor without gain (no brightness boost): $y = n/N + \varepsilon$, with $n\sim\mathrm{Poisson}(b\,x\,N)$, $N{=}1000$ photons and $\varepsilon\sim\mathcal{N}(0, 0.002^2)$.
+The frame becomes darker, loses contrast, and grows grainier as $b$ falls.
+
+We leave low light out of the main benchmark because at the mild levels we test (SSIM $\geq 0.9$) it does not add a new kind of damage:
+\begin{itemize}
+\item \emph{With gain}, the camera brightens the frame back to its normal range. The result is sensor noise with fewer photons ($N b$ instead of $N$), which the sensor-noise rows already cover.
+\item \emph{Without gain}, the base sensor alone already lowers SSIM to 0.91, so the levels 0.99--0.95 cannot be reached at all, and below that the main effect is plain darkening.
+\end{itemize}
+
+In an earlier, stronger setting (SSIM 0.6, $b{=}0.45$) low light behaves like the other grain-type damage.
+\bkind collapses when the noise changes between frames (\nerr black / white mouse 1.660 / 1.734, at the mean-pose floor of 1.45 / 1.90), but trains normally when the same noise pattern is frozen across all frames of a video (0.068 / 0.144; clean 0.069 / 0.102; one seed each).
 
 \subsection{Read noise}
 \label{sec:supp_read}
