@@ -8,6 +8,10 @@ newest checkpoint kept, `TRAINING COMPLETE` at the end.
 
     python train_calms21.py --name CalMS21_fomm_pg_ssim95_s1 --noise '{"type": "poisson_gaussian", ...}' --seed 1
 Writes <out>/<name>/{calms21-256.yaml, log.txt, train_log.txt (stdout), <epoch>-checkpoint.pth.tar, train-vis/}.
+
+--dataset mpi3dhp (config/mpi3dhp-128.yaml, --data /root/data/mpi3dhp): the prepared 128 px person-crop pairs
+of the training subjects S1-S6 (scripts/prepare_mpi3dhp.py); an item = a random pair (A, B) as source / driving,
+noised as BKinD's MPI loader (keyed by the crop paths). Writes mpi3dhp-128.yaml instead of calms21-256.yaml.
 """
 import argparse
 import glob
@@ -61,6 +65,33 @@ class CalMS21Frames(torch.utils.data.Dataset):
                     driving=np.ascontiguousarray(clip[1].transpose(2, 0, 1), dtype=np.float32), name=v)
 
 
+class MPI3DHPPairs(torch.utils.data.Dataset):
+    """`per_epoch` random training pairs (A, B) per epoch (same steps per epoch as CalMS21), noised, flipped."""
+
+    def __init__(self, root, noise=None, flip_param=None, per_epoch=13333):
+        from dataloader.mpi3dhp_dataset import TRAIN_SUBJECTS, pair_paths
+        z = np.load(os.path.join(root, 'pairs.npz'))
+        self.pairs = [pair_paths(root, *(int(z[k][i]) for k in ('subject', 'seq', 'cam', 't', 'gap')))
+                      for i in np.where(np.isin(z['subject'], TRAIN_SUBJECTS))[0]]
+        self.noise, self.per_epoch = noise, per_epoch
+        self.transform = AllAugmentationTransform(flip_param=flip_param) if flip_param else None
+
+    def __len__(self):
+        return self.per_epoch
+
+    def __getitem__(self, idx):
+        paths = self.pairs[np.random.default_rng().integers(len(self.pairs))]
+        ims = [Image.open(p).convert('RGB') for p in paths]
+        if self.noise:
+            ims = apply_noise_pair(ims, self.noise, list(paths))
+        clip = [np.asarray(im, dtype=np.float32) / 255.0 for im in ims]
+        if self.transform is not None:
+            clip = self.transform(clip)
+        return dict(source=np.ascontiguousarray(clip[0].transpose(2, 0, 1), dtype=np.float32),
+                    driving=np.ascontiguousarray(clip[1].transpose(2, 0, 1), dtype=np.float32),
+                    name=os.path.basename(os.path.dirname(paths[0])))
+
+
 def keep_newest(log_dir):
     """Patch FOMM's Logger to delete older checkpoints after saving (each is ~0.7 GB)."""
     orig = fomm_logger.Logger.save_cpk
@@ -76,7 +107,8 @@ def keep_newest(log_dir):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--name', required=True)
-    ap.add_argument('--config', default=os.path.join(HERE, 'config', 'calms21-256.yaml'))
+    ap.add_argument('--dataset', choices=['calms21', 'mpi3dhp'], default='calms21')
+    ap.add_argument('--config', default=None, help='default config/calms21-256.yaml or config/mpi3dhp-128.yaml')
     ap.add_argument('--out', default='/workspace/runs')
     ap.add_argument('--data', default=None, help='overrides dataset_params.root_dir')
     ap.add_argument('--noise', default='null', help='JSON noise config as in BKinD configs (null = clean)')
@@ -84,6 +116,7 @@ def main():
     ap.add_argument('--epochs', type=int, default=None)
     ap.add_argument('--repeats', type=int, default=None, help='smoke test: fewer repeats per epoch')
     a = ap.parse_args()
+    a.config = a.config or os.path.join(HERE, 'config', 'calms21-256.yaml' if a.dataset == 'calms21' else 'mpi3dhp-128.yaml')
     torch.manual_seed(a.seed)
     np.random.seed(a.seed)
     config = yaml.safe_load(open(a.config))
@@ -96,19 +129,21 @@ def main():
     log_dir = os.path.join(a.out, a.name)
     os.makedirs(log_dir, exist_ok=True)
     config['noisykeypoints'] = dict(name=a.name, noise=noise, seed=a.seed, method='fomm')
-    yaml.safe_dump(config, open(os.path.join(log_dir, 'calms21-256.yaml'), 'w'))
+    yaml.safe_dump(config, open(os.path.join(log_dir, os.path.basename(a.config)), 'w'))
     mp = config['model_params']
     generator = OcclusionAwareGenerator(**mp['generator_params'], **mp['common_params']).cuda()
     discriminator = MultiScaleDiscriminator(**mp['discriminator_params'], **mp['common_params']).cuda()
     kp_detector = KPDetector(**mp['kp_detector_params'], **mp['common_params']).cuda()
     dp = config['dataset_params']
-    dataset = CalMS21Frames(a.data or dp['root_dir'], noise, dp['augmentation_params'].get('flip_param'))
+    flip = dp['augmentation_params'].get('flip_param')
+    dataset = (CalMS21Frames(a.data or dp['root_dir'], noise, flip) if a.dataset == 'calms21'
+               else MPI3DHPPairs(a.data or dp['root_dir'], noise, flip, dp.get('pairs_per_epoch', 13333)))
     ck = sorted(glob.glob(os.path.join(log_dir, '*-checkpoint.pth.tar')))
     ck = ck[-1] if ck else None
     if ck and torch.load(ck, map_location='cpu', weights_only=False)['epoch'] + 1 >= tp['num_epochs']:
         print('already finished; TRAINING COMPLETE', flush=True)
         return
-    print(f'{a.name}: {len(dataset)} videos, noise {noise}, resume {ck}', flush=True)
+    print(f'{a.name}: {len(dataset)} items per repeat, noise {noise}, resume {ck}', flush=True)
     keep_newest(log_dir)
     _load = torch.load
     torch.load = lambda *x, **k: _load(*x, **dict(k, weights_only=False))  # FOMM checkpoints hold numpy/epoch

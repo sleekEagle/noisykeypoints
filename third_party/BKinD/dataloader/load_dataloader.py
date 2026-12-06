@@ -88,10 +88,11 @@ def load_dataloader(args):
         from dataloader import mpi3dhp_dataset
         noise = getattr(args, 'noise', None)
         print('noise:', noise)
-        for opt in ('temporal', 'input_frames', 'motion_mask', 'tracks', 'clip_frames'):
+        for opt in ('temporal', 'input_frames', 'tracks', 'clip_frames'):
             assert not getattr(args, opt, None), f'{opt} is not supported for MPI3DHP yet'
         tf = transforms.Compose([transforms.ToTensor(), normalize])  # crops are already image_size
-        kw = dict(image_size=[args.image_size, args.image_size], noise=noise)
+        kw = dict(image_size=[args.image_size, args.image_size], noise=noise,
+                  motion_mask=getattr(args, 'motion_mask', None))  # foreground penalty (mpi3dhp_dataset.py)
         train_dataset = mpi3dhp_dataset.MPI3DHPDataset(args.data, tf, tf, **kw)
         val_dataset = mpi3dhp_dataset.MPI3DHPDataset(args.data, tf, tf, subjects=(7, 8), **kw)
 

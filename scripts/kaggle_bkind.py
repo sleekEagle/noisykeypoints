@@ -138,6 +138,12 @@ def prepare_mpi3dhp(data):
         sh(['tar', 'xf', f'{INPUT}/bkind128.tar', '-C', dst, '--no-same-owner', '--exclude', 'pairs.npz'])
         sh(['tar', 'xf', f'{INPUT}/bkind128.tar', '-C', dst, '--no-same-owner', 'pairs.npz'])
         print(f'unpacked {INPUT}/bkind128.tar -> {dst} in {(time.time() - t) / 60:.1f} min')
+    if os.path.exists(f'{INPUT}/bg128.tar') and not os.path.exists(f'{dst}/BG_DONE'):
+        # backgrounds for the foreground penalty (scripts/prepare_mpi3dhp_bg.py); BG_DONE is extracted last
+        t = time.time()
+        sh(['tar', 'xf', f'{INPUT}/bg128.tar', '-C', dst, '--no-same-owner', '--exclude', 'BG_DONE'])
+        sh(['tar', 'xf', f'{INPUT}/bg128.tar', '-C', dst, '--no-same-owner', 'BG_DONE'])
+        print(f'unpacked {INPUT}/bg128.tar -> {dst} in {(time.time() - t) / 60:.1f} min')
     return dst
 
 
